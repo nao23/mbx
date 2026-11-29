@@ -14,201 +14,14 @@ import (
 	"regexp"
 	"runtime"
 	"strings"
-	"time"
 
 	"golang.org/x/oauth2"
 
-	"github.com/nao23/mbx/internal/config"
-	"github.com/nao23/mbx/internal/secret"
 	"github.com/nao23/mbx/internal/ui"
 )
 
-// Login logs in as MCP clients do: discovers the authorization server, registers a client unless
-// client_id is set, has the user authorize in the browser, and saves the tokens in the keyring.
-func Login(name string, s config.MCPServer) error {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
-	defer cancel()
-	ui.Step("Log in to "+name, s.URL)
-
-	as, scope, err := discover(ctx, s.URL)
-	if err != nil {
-		return err
-	}
-	if s.Scope != "" {
-		scope = s.Scope
-	}
-	ui.Done("authorization server "+as.Issuer, scope)
-
-	// localhost may resolve to either loopback address
-	ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", s.CallbackPort))
-	if err != nil {
-		return fmt.Errorf("listen for the OAuth callback: %w (callback_port must be free during the login)", err)
-	}
-	port := ln.Addr().(*net.TCPAddr).Port
-	listeners := []net.Listener{ln}
-	if ln6, err := net.Listen("tcp", fmt.Sprintf("[::1]:%d", port)); err == nil {
-		listeners = append(listeners, ln6)
-	}
-	defer func() {
-		for _, l := range listeners {
-			l.Close()
-		}
-	}()
-	redirect := fmt.Sprintf("http://localhost:%d/callback", port)
-
-	clientID, clientSecret := s.ClientID, ""
-	if s.ClientSecretSource != (secret.Source{}) {
-		if clientSecret, err = s.ClientSecretSource.Value(); err != nil {
-			return err
-		}
-	}
-	if clientID == "" {
-		if as.RegistrationEndpoint == "" {
-			return fmt.Errorf("%s has no dynamic client registration; set mcp_gateway.servers.%s.client_id", as.Issuer, name)
-		}
-		if clientID, clientSecret, err = registerClient(ctx, as.RegistrationEndpoint, redirect, scope); err != nil {
-			return err
-		}
-		ui.Done("registered client "+clientID, "dynamic client registration")
-	}
-
-	conf := &oauth2.Config{
-		ClientID:     clientID,
-		ClientSecret: clientSecret,
-		Endpoint:     oauth2.Endpoint{AuthURL: as.AuthorizationEndpoint, TokenURL: as.TokenEndpoint},
-		RedirectURL:  redirect,
-		Scopes:       strings.Fields(scope),
-	}
-	verifier, state := oauth2.GenerateVerifier(), randomHex(32)
-	resource := oauth2.SetAuthURLParam("resource", s.URL) // RFC 8707, as the MCP spec requires
-	authURL := conf.AuthCodeURL(state, oauth2.S256ChallengeOption(verifier), resource)
-
-	codes := make(chan string, 1)
-	errs := make(chan error, 1)
-	srv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-		q := req.URL.Query()
-		switch {
-		case req.URL.Path != "/callback":
-			http.NotFound(w, req)
-			return
-		case q.Get("state") != state:
-			http.Error(w, "state mismatch", http.StatusBadRequest)
-			return
-		case q.Get("error") != "":
-			errs <- fmt.Errorf("authorization failed: %s %s", q.Get("error"), q.Get("error_description"))
-			fmt.Fprintln(w, "mbx: authorization failed; see the terminal.")
-			return
-		}
-		codes <- q.Get("code")
-		fmt.Fprintf(w, "mbx: logged in to %s. You can close this tab.\n", name)
-	})}
-	for _, l := range listeners {
-		go srv.Serve(l)
-	}
-	defer srv.Close()
-
-	fmt.Printf("  Opening the browser to authorize. If it doesn't open, visit:\n  %s\n", authURL)
-	if err := openBrowser(authURL); err != nil {
-		ui.Warn("couldn't open the browser: " + err.Error())
-	}
-	var code string
-	select {
-	case code = <-codes:
-	case err := <-errs:
-		return err
-	case <-ctx.Done():
-		return errors.New("timed out waiting for the authorization in the browser")
-	}
-
-	tok, err := conf.Exchange(ctx, code, oauth2.VerifierOption(verifier), resource)
-	if err != nil {
-		return fmt.Errorf("exchange the authorization code: %w", err)
-	}
-	l := &login{
-		URL:          s.URL,
-		TokenURL:     as.TokenEndpoint,
-		ClientID:     clientID,
-		ClientSecret: clientSecret,
-		Scope:        scope,
-		AccessToken:  tok.AccessToken,
-		RefreshToken: tok.RefreshToken,
-		Expiry:       tok.Expiry,
-	}
-	if err := saveLogin(name, l); err != nil {
-		return err
-	}
-	note := "no refresh token: log in again when it expires"
-	if l.RefreshToken != "" {
-		note = "the gateway refreshes it"
-	}
-	ui.Done("logged in to "+name, note)
-	return nil
-}
-
-// LoginAll logs in to the servers, defined in the config, that mbx isn't logged in to (see LoggedIn), one by
-// one.
-func LoginAll(cfg *config.Config, servers []string) error {
-	done := 0
-	for _, name := range servers {
-		s, ok := cfg.MCPServer(name)
-		if !ok {
-			return fmt.Errorf("%s has no url in mcp_gateway.servers or the host's ~/.claude.json (stdio servers aren't supported)", name)
-		}
-		if ok, err := LoggedIn(name, s.URL); err != nil {
-			return err
-		} else if ok {
-			continue
-		}
-		if err := Login(name, s); err != nil {
-			return err
-		}
-		done++
-	}
-	if done == 0 {
-		ui.Done("already logged in to all of "+strings.Join(servers, ", "), "")
-	}
-	return nil
-}
-
-// LogoutAll logs out of the servers mbx is logged in to.
-func LogoutAll(servers []string) error {
-	done := 0
-	for _, name := range servers {
-		found, err := removeLogin(name)
-		if err != nil {
-			return err
-		}
-		if found {
-			ui.Done("logged out of "+name, "")
-			done++
-		}
-	}
-	if done == 0 {
-		ui.Done("not logged in to any of "+strings.Join(servers, ", "), "")
-	}
-	return nil
-}
-
-func Logout(name string) error {
-	found, err := removeLogin(name)
-	if err != nil {
-		return err
-	}
-	if !found {
-		return fmt.Errorf("not logged in to %s (mbx mcp status lists the servers and their logins)", name)
-	}
-	ui.Done("logged out of "+name, "")
-	return nil
-}
-
-// A variable so tests can follow the URL instead
-var openBrowser = func(u string) error {
-	opener := "xdg-open"
-	if runtime.GOOS == "darwin" {
-		opener = "open"
-	}
-	return exec.Command(opener, u).Run()
-}
+// The OAuth steps an MCP client takes to log in: discover the authorization server, register a client,
+// and have the user authorize in the browser (with PKCE and the resource parameter).
 
 // authServer is the authorization server metadata (RFC 8414).
 type authServer struct {
@@ -344,4 +157,91 @@ func registerClient(ctx context.Context, endpoint, redirect, scope string) (id, 
 		return "", "", fmt.Errorf("register a client: %s: %s", resp.Status, bytes.TrimSpace(body))
 	}
 	return out.ClientID, out.ClientSecret, nil
+}
+
+// callback receives the authorization's redirect at http://localhost:<port>/callback. It's opened before
+// the client is registered, which needs the redirect URL.
+type callback struct {
+	listeners []net.Listener
+	redirect  string
+}
+
+// listenCallback listens on port, or a random one if 0. localhost may resolve to either loopback address.
+func listenCallback(port int) (*callback, error) {
+	ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", port))
+	if err != nil {
+		return nil, fmt.Errorf("listen for the OAuth callback: %w (callback_port must be free during the login)", err)
+	}
+	port = ln.Addr().(*net.TCPAddr).Port
+	cb := &callback{listeners: []net.Listener{ln}, redirect: fmt.Sprintf("http://localhost:%d/callback", port)}
+	if ln6, err := net.Listen("tcp", fmt.Sprintf("[::1]:%d", port)); err == nil {
+		cb.listeners = append(cb.listeners, ln6)
+	}
+	return cb, nil
+}
+
+func (cb *callback) close() {
+	for _, l := range cb.listeners {
+		l.Close()
+	}
+}
+
+// authorize has the user authorize in the browser, and exchanges the code for a token. resource is the
+// MCP server's URL (RFC 8707, as the MCP spec requires).
+func (cb *callback) authorize(ctx context.Context, conf *oauth2.Config, resource, name string) (*oauth2.Token, error) {
+	verifier, state := oauth2.GenerateVerifier(), randomHex(32)
+	resourceParam := oauth2.SetAuthURLParam("resource", resource)
+	authURL := conf.AuthCodeURL(state, oauth2.S256ChallengeOption(verifier), resourceParam)
+
+	codes := make(chan string, 1)
+	errs := make(chan error, 1)
+	srv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		q := req.URL.Query()
+		switch {
+		case req.URL.Path != "/callback":
+			http.NotFound(w, req)
+			return
+		case q.Get("state") != state:
+			http.Error(w, "state mismatch", http.StatusBadRequest)
+			return
+		case q.Get("error") != "":
+			errs <- fmt.Errorf("authorization failed: %s %s", q.Get("error"), q.Get("error_description"))
+			fmt.Fprintln(w, "mbx: authorization failed; see the terminal.")
+			return
+		}
+		codes <- q.Get("code")
+		fmt.Fprintf(w, "mbx: logged in to %s. You can close this tab.\n", name)
+	})}
+	for _, l := range cb.listeners {
+		go srv.Serve(l)
+	}
+	defer srv.Close()
+
+	fmt.Printf("  Opening the browser to authorize. If it doesn't open, visit:\n  %s\n", authURL)
+	if err := openBrowser(authURL); err != nil {
+		ui.Warn("couldn't open the browser: " + err.Error())
+	}
+	var code string
+	select {
+	case code = <-codes:
+	case err := <-errs:
+		return nil, err
+	case <-ctx.Done():
+		return nil, errors.New("timed out waiting for the authorization in the browser")
+	}
+
+	tok, err := conf.Exchange(ctx, code, oauth2.VerifierOption(verifier), resourceParam)
+	if err != nil {
+		return nil, fmt.Errorf("exchange the authorization code: %w", err)
+	}
+	return tok, nil
+}
+
+// A variable so tests can follow the URL instead
+var openBrowser = func(u string) error {
+	opener := "xdg-open"
+	if runtime.GOOS == "darwin" {
+		opener = "open"
+	}
+	return exec.Command(opener, u).Run()
 }

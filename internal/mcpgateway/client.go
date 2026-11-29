@@ -23,7 +23,6 @@ import (
 
 	"github.com/nao23/mbx/internal/config"
 	"github.com/nao23/mbx/internal/msb"
-	"github.com/nao23/mbx/internal/secret"
 	"github.com/nao23/mbx/internal/ui"
 )
 
@@ -184,66 +183,6 @@ func Status() error {
 		fmt.Printf("  %s %s  %s\n", mark, ui.Pad(name, width), st.Dim(strings.Join(reg.Servers, ", ")+" · "+sock))
 	}
 	return nil
-}
-
-const statusTimeLayout = "2006-01-02 15:04"
-
-// statusItem prints a line of mbx mcp status, with details below it.
-func statusItem(st ui.Style, ok bool, name, note string, details ...[2]string) {
-	mark, text := st.OK(), st.Dim(note)
-	if !ok {
-		mark, text = st.Failed(), st.Red(note)
-	}
-	fmt.Printf("  %s %s  %s\n", mark, st.Bold(name), text)
-	for _, d := range details {
-		fmt.Printf("      %s  %s\n", st.Dim(ui.Pad(d[0], 11)), d[1])
-	}
-}
-
-// LoginStatus shows mbx's logins to the servers, defined in the config. It doesn't refresh tokens.
-func LoginStatus(cfg *config.Config, servers []string) {
-	st, layout := ui.For(os.Stdout), statusTimeLayout
-	fmt.Println(st.Bold("MCP servers") + "  " + st.Dim("claude.mcp_servers · mbx's own logins"))
-	for _, name := range servers {
-		def, _ := cfg.MCPServer(name)
-		from := "the host's ~/.claude.json"
-		if cfg.MCPGateway.Servers[name].URL != "" {
-			from = "mcp_gateway.servers"
-		}
-		where := fmt.Sprintf("%s, service %s, account %s", secret.Keyring(), keyringService, name)
-		l, err := loadLogin(name)
-		var ok bool
-		var note string
-		switch {
-		case err != nil:
-			note = err.Error()
-		case l == nil:
-			note, where = "not logged in · run mbx mcp login "+name, where+" (none yet)"
-		case l.URL != def.URL:
-			note = "logged in at another url (" + l.URL + ") · run mbx mcp login " + name
-		case l.valid() && l.Expiry.IsZero():
-			ok, note = true, "logged in, no expiry given"
-		case l.valid() && l.RefreshToken != "":
-			ok, note = true, "logged in, valid until "+l.Expiry.Local().Format(layout)+" · the gateway refreshes it"
-		case l.valid():
-			ok, note = true, "logged in, valid until "+l.Expiry.Local().Format(layout)+" · no refresh token: log in again after that"
-		case l.RefreshToken != "":
-			ok, note = true, "logged in, expired · the gateway refreshes it on the next request"
-		default:
-			note = "the login expired without a refresh token · run mbx mcp login " + name
-		}
-		statusItem(st, ok, name, note, [2]string{"url", def.URL + st.Dim("  from "+from)}, [2]string{"credentials", where})
-	}
-}
-
-// LoggedIn reports whether mbx has a usable login to the server at url: not one at another url, or one
-// expired that can't be refreshed.
-func LoggedIn(server, url string) (bool, error) {
-	l, err := loadLogin(server)
-	if err != nil || l == nil {
-		return false, err
-	}
-	return l.URL == url && (l.valid() || l.RefreshToken != ""), nil
 }
 
 // Setup registers the sandbox and starts the gateway if needed, which then opens the sandbox's socket.
