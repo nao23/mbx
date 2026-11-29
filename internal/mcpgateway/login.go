@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-
+	"net/http"
 	"time"
 
 	"github.com/zalando/go-keyring"
@@ -44,6 +44,46 @@ func (l *login) refresh(ctx context.Context) error {
 	}
 	return nil
 }
+
+// oauthServer is a remote MCP server mbx logs in to itself (mbx mcp login). Requests go to the url logged
+// in to, so the token goes only where it was issued for.
+type oauthServer struct {
+	name string
+}
+
+func (s oauthServer) token() (string, time.Time, error) {
+	l, err := loadLogin(s.name)
+	if err != nil {
+		return "", time.Time{}, err
+	}
+	if l == nil {
+		return "", time.Time{}, fmt.Errorf("not logged in to %s; run mbx mcp login %s", s.name, s.name)
+	}
+	if !l.valid() {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		if err := l.refresh(ctx); err != nil {
+			return "", time.Time{}, fmt.Errorf("refresh the token for %s: %v; log in again with mbx mcp login %s", s.name, err, s.name)
+		}
+		if err := saveLogin(s.name, l); err != nil {
+			return "", time.Time{}, err
+		}
+	}
+	return l.AccessToken, l.Expiry, nil
+}
+
+func (s oauthServer) target(string) (string, toolPolicy, error) {
+	l, err := loadLogin(s.name)
+	if err != nil {
+		return "", toolPolicy{}, err
+	}
+	if l == nil {
+		return "", toolPolicy{}, fmt.Errorf("not logged in to %s; run mbx mcp login %s", s.name, s.name)
+	}
+	return l.URL, toolPolicy{}, nil
+}
+
+func (s oauthServer) prepare(*http.Request, *Registration) {}
 
 // A login takes three keyring items, as go-keyring writes at most about 3 KB per item on macOS: account
 // <server> holds the JSON, <server>:access and <server>:refresh the tokens.

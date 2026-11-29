@@ -31,7 +31,7 @@ import (
 type Registration struct {
 	ID      string   `json:"id"` // names the sandbox's socket
 	Servers []string `json:"servers"`
-	Session string   `json:"session"` // X-Mcp-Client-Session-Id for claude.ai connectors
+	Session string   `json:"session"` // a client session ID, for servers that need one (claude.ai connectors)
 }
 
 func dir() string {
@@ -186,29 +186,25 @@ func Status() error {
 	return nil
 }
 
-// LoginStatus doesn't refresh tokens.
-func LoginStatus(cfg *config.Config) error {
-	st := ui.For(os.Stdout)
-	const layout = "2006-01-02 15:04"
-	item := func(ok bool, name, note string, details ...[2]string) {
-		mark, text := st.OK(), st.Dim(note)
-		if !ok {
-			mark, text = st.Failed(), st.Red(note)
-		}
-		fmt.Printf("  %s %s  %s\n", mark, st.Bold(name), text)
-		for _, d := range details {
-			fmt.Printf("      %s  %s\n", st.Dim(ui.Pad(d[0], 11)), d[1])
-		}
-	}
-	if len(cfg.Claude.MCPServers) == 0 && len(cfg.Claude.ClaudeAIConnectors) == 0 {
-		fmt.Println(st.Dim("No MCP servers in claude.mcp_servers or claude.claude_ai_connectors"))
-		return nil
-	}
+const statusTimeLayout = "2006-01-02 15:04"
 
-	if len(cfg.Claude.MCPServers) > 0 {
-		fmt.Println(st.Bold("MCP servers") + "  " + st.Dim("claude.mcp_servers · mbx's own logins"))
+// statusItem prints a line of mbx mcp status, with details below it.
+func statusItem(st ui.Style, ok bool, name, note string, details ...[2]string) {
+	mark, text := st.OK(), st.Dim(note)
+	if !ok {
+		mark, text = st.Failed(), st.Red(note)
 	}
-	for _, name := range cfg.Claude.MCPServers {
+	fmt.Printf("  %s %s  %s\n", mark, st.Bold(name), text)
+	for _, d := range details {
+		fmt.Printf("      %s  %s\n", st.Dim(ui.Pad(d[0], 11)), d[1])
+	}
+}
+
+// LoginStatus shows mbx's logins to the servers, defined in the config. It doesn't refresh tokens.
+func LoginStatus(cfg *config.Config, servers []string) {
+	st, layout := ui.For(os.Stdout), statusTimeLayout
+	fmt.Println(st.Bold("MCP servers") + "  " + st.Dim("claude.mcp_servers · mbx's own logins"))
+	for _, name := range servers {
 		def, _ := cfg.MCPServer(name)
 		from := "the host's ~/.claude.json"
 		if cfg.MCPGateway.Servers[name].URL != "" {
@@ -236,23 +232,8 @@ func LoginStatus(cfg *config.Config) error {
 		default:
 			note = "the login expired without a refresh token · run mbx mcp login " + name
 		}
-		item(ok, name, note, [2]string{"url", def.URL + st.Dim("  from "+from)}, [2]string{"credentials", where})
+		statusItem(st, ok, name, note, [2]string{"url", def.URL + st.Dim("  from "+from)}, [2]string{"credentials", where})
 	}
-
-	if len(cfg.Claude.ClaudeAIConnectors) > 0 {
-		if len(cfg.Claude.MCPServers) > 0 {
-			fmt.Println()
-		}
-		fmt.Println(st.Bold("claude.ai connectors") + "  " + st.Dim("claude.claude_ai_connectors · the host claude's token"))
-		names := strings.Join(cfg.Claude.ClaudeAIConnectors, ", ")
-		where := [2]string{"credentials", hostClaudeCredentialsPlace() + " (claudeAiOauth), the host claude's login"}
-		if _, expires, err := hostClaudeAIToken(); err != nil {
-			item(false, names, err.Error(), where)
-		} else {
-			item(true, names, "valid until "+expires.Local().Format(layout)+" · refreshed by using the host's claude", where)
-		}
-	}
-	return nil
 }
 
 // LoggedIn reports whether mbx has a usable login to the server at url: not one at another url, or one
@@ -271,8 +252,8 @@ func Setup(r *msb.Runner, cfg *config.Config, name string, servers []string) (*R
 	// The gateway reads the login on each connection until it has one,
 	// so logging in later and reconnecting (/mcp in claude) works
 	for _, s := range servers {
-		if strings.HasPrefix(s, ClaudeAIPrefix) {
-			continue
+		if _, ok := sourceFor(s).(oauthServer); !ok {
+			continue // not one mbx logs in to
 		}
 		def, _ := cfg.MCPServer(s)
 		ok, err := LoggedIn(s, def.URL)
@@ -326,15 +307,6 @@ func register(r *msb.Runner, name string, servers []string) (*Registration, erro
 	}
 	data, _ := json.Marshal(reg)
 	return reg, r.WriteFile(SandboxFile(name), data, "socket ID, servers, session ID")
-}
-
-// VMServerName gives claude.ai connectors the host claude's names (claude_ai_<name>),
-// so tool names and permission rules match the host's.
-func VMServerName(server string) string {
-	if display, ok := strings.CutPrefix(server, ClaudeAIPrefix); ok {
-		return "claude_ai_" + strings.ReplaceAll(display, " ", "_")
-	}
-	return server
 }
 
 // URL is the server's URL in the VM, served by the bridge to the sandbox's socket (see BridgeScript).

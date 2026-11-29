@@ -108,37 +108,43 @@ func (gw *gateway) upstream(server string) (*upstream, error) {
 	return up, nil
 }
 
+// source is one kind of MCP server the gateway forwards to.
+type source interface {
+	// token returns the token to send, and when it expires (zero if unknown)
+	token() (string, time.Time, error)
+	// target returns where to forward the requests, and the tools to hide and refuse
+	target(token string) (string, toolPolicy, error)
+	// prepare adds what the server needs to a request from the sandbox
+	prepare(req *http.Request, reg *Registration)
+}
+
+func sourceFor(server string) source {
+	if display, ok := strings.CutPrefix(server, ClaudeAIPrefix); ok {
+		return claudeAIConnector{display: display}
+	}
+	return oauthServer{name: server}
+}
+
 type upstream struct {
-	name     string
-	claudeAI bool
-	tokens   *tokenCache
-	blocked  toolPolicy
-	proxy    *httputil.ReverseProxy
+	name    string
+	src     source
+	tokens  *tokenCache
+	blocked toolPolicy
+	proxy   *httputil.ReverseProxy
 }
 
 func newUpstream(server string) (*upstream, error) {
-	up := &upstream{name: server, tokens: tokenCacheFor(server)}
+	src := sourceFor(server)
+	up := &upstream{name: server, src: src, tokens: &tokenCache{src: src}}
 	tok, err := up.tokens.get()
 	if err != nil {
 		return nil, err
 	}
-	var serverURL string
-	if display, ok := strings.CutPrefix(server, ClaudeAIPrefix); ok {
-		up.claudeAI = true
-		id, policy, err := findConnector(tok, display)
-		if err != nil {
-			return nil, err
-		}
-		serverURL, up.blocked = "https://mcp-proxy.anthropic.com/v1/mcp/"+id, policy
-		log.Printf("%s: connector %s, blocked tools %v", server, id, policy.blockedNames())
-	} else {
-		// The url logged in to, so the token goes only where it was issued for
-		l, err := loadLogin(server)
-		if err != nil {
-			return nil, err
-		}
-		serverURL = l.URL
+	serverURL, policy, err := src.target(tok)
+	if err != nil {
+		return nil, err
 	}
+	up.blocked = policy
 	target, err := url.Parse(serverURL)
 	if err != nil {
 		return nil, err
@@ -159,10 +165,7 @@ func newUpstream(server string) (*upstream, error) {
 }
 
 func (up *upstream) serve(w http.ResponseWriter, req *http.Request, sandbox string, reg *Registration) {
-	if up.claudeAI {
-		// Anthropic's MCP proxy requires a client session ID; one per sandbox
-		req.Header.Set("X-Mcp-Client-Session-Id", reg.Session)
-	}
+	up.src.prepare(req, reg)
 	// Refuse calls to blocked tools without forwarding them
 	if req.Method == http.MethodPost && !up.blocked.empty() {
 		body, err := io.ReadAll(req.Body)
@@ -175,7 +178,7 @@ func (up *upstream) serve(w http.ResponseWriter, req *http.Request, sandbox stri
 			log.Printf("%s %s: refused tools/call %s (blocked)", sandbox, up.name, tool)
 			w.Header().Set("Content-Type", "application/json")
 			json.NewEncoder(w).Encode(map[string]any{"jsonrpc": "2.0", "id": id, "error": map[string]any{
-				"code": -32602, "message": "tool " + tool + " is blocked in the connector's claude.ai settings"}})
+				"code": -32602, "message": "tool " + tool + " is blocked in the server's settings"}})
 			return
 		}
 	}

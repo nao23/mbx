@@ -138,21 +138,21 @@ func TestLoginWithDynamicRegistration(t *testing.T) {
 	// An expired token is refreshed when used, and the rotated refresh token saved
 	l.Expiry = time.Now().Add(-time.Minute)
 	saveLogin("fake", l)
-	tok, err := tokenCacheFor("fake").get()
+	tok, err := (&tokenCache{src: sourceFor("fake")}).get()
 	if err != nil || tok != "access-r1" {
 		t.Fatalf("get after expiry = %q, %v; want the refreshed token", tok, err)
 	}
 	if l, _ := loadLogin("fake"); l.RefreshToken != "refresh-2" || !l.valid() {
 		t.Errorf("login after refresh = %+v", l)
 	}
-	if tok, _ := tokenCacheFor("fake").get(); tok != "access-r1" || f.refreshes != 1 {
+	if tok, _ := (&tokenCache{src: sourceFor("fake")}).get(); tok != "access-r1" || f.refreshes != 1 {
 		t.Errorf("a valid token was refreshed again (%d refreshes)", f.refreshes)
 	}
 
 	if err := Logout("fake"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := tokenCacheFor("fake").get(); err == nil || !strings.Contains(err.Error(), "mbx mcp login fake") {
+	if _, err := (&tokenCache{src: sourceFor("fake")}).get(); err == nil || !strings.Contains(err.Error(), "mbx mcp login fake") {
 		t.Errorf("get after logout: err = %v, want one saying to log in", err)
 	}
 	if err := Logout("fake"); err == nil || !strings.Contains(err.Error(), "not logged in to fake") {
@@ -217,7 +217,7 @@ func TestLoginLogoutAll(t *testing.T) {
 	saveLogin("in", &login{URL: url, AccessToken: "kept"})
 	saveLogin("elsewhere", &login{URL: "https://old.example.com/mcp", AccessToken: "old"})
 
-	if err := LoginAll(cfg); err != nil {
+	if err := LoginAll(cfg, cfg.Claude.MCPServers); err != nil {
 		t.Fatal(err)
 	}
 	if l, _ := loadLogin("in"); l == nil || l.AccessToken != "kept" {
@@ -229,7 +229,7 @@ func TestLoginLogoutAll(t *testing.T) {
 		}
 	}
 
-	if err := LogoutAll(cfg); err != nil {
+	if err := LogoutAll(cfg.Claude.MCPServers); err != nil {
 		t.Fatal(err)
 	}
 	for _, s := range cfg.Claude.MCPServers {
@@ -237,7 +237,7 @@ func TestLoginLogoutAll(t *testing.T) {
 			t.Errorf("%s: still logged in after LogoutAll", s)
 		}
 	}
-	if err := LogoutAll(cfg); err != nil {
+	if err := LogoutAll(cfg.Claude.MCPServers); err != nil {
 		t.Errorf("LogoutAll with no logins: %v", err)
 	}
 }

@@ -145,13 +145,11 @@ func Login(name string, s config.MCPServer) error {
 	return nil
 }
 
-// LoginAll logs in to the servers in claude.mcp_servers mbx isn't logged in to (see LoggedIn), one by one.
-func LoginAll(cfg *config.Config) error {
-	if len(cfg.Claude.MCPServers) == 0 {
-		return errors.New("claude.mcp_servers has no servers")
-	}
+// LoginAll logs in to the servers, defined in the config, that mbx isn't logged in to (see LoggedIn), one by
+// one.
+func LoginAll(cfg *config.Config, servers []string) error {
 	done := 0
-	for _, name := range cfg.Claude.MCPServers {
+	for _, name := range servers {
 		s, ok := cfg.MCPServer(name)
 		if !ok {
 			return fmt.Errorf("%s has no url in mcp_gateway.servers or the host's ~/.claude.json (stdio servers aren't supported)", name)
@@ -167,15 +165,15 @@ func LoginAll(cfg *config.Config) error {
 		done++
 	}
 	if done == 0 {
-		ui.Done("already logged in to all of "+strings.Join(cfg.Claude.MCPServers, ", "), "")
+		ui.Done("already logged in to all of "+strings.Join(servers, ", "), "")
 	}
 	return nil
 }
 
-// LogoutAll logs out of the servers in claude.mcp_servers mbx is logged in to.
-func LogoutAll(cfg *config.Config) error {
+// LogoutAll logs out of the servers mbx is logged in to.
+func LogoutAll(servers []string) error {
 	done := 0
-	for _, name := range cfg.Claude.MCPServers {
+	for _, name := range servers {
 		found, err := removeLogin(name)
 		if err != nil {
 			return err
@@ -186,7 +184,7 @@ func LogoutAll(cfg *config.Config) error {
 		}
 	}
 	if done == 0 {
-		ui.Done("not logged in to any server in claude.mcp_servers", "")
+		ui.Done("not logged in to any of "+strings.Join(servers, ", "), "")
 	}
 	return nil
 }

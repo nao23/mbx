@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/nao23/mbx/internal/config"
 	"github.com/nao23/mbx/internal/feature"
@@ -232,7 +233,7 @@ func (c *claude) claudeJSONSeed(workspace string, gateway *mcpgateway.Registrati
 	if gateway != nil {
 		servers := map[string]any{}
 		for _, s := range gateway.Servers {
-			servers[mcpgateway.VMServerName(s)] = map[string]any{"type": "http", "url": mcpgateway.URL(c.cfg.MCPGateway.Port, s)}
+			servers[vmServerName(s)] = map[string]any{"type": "http", "url": mcpgateway.URL(c.cfg.MCPGateway.Port, s)}
 		}
 		seed["mcpServers"] = servers
 	}
@@ -242,6 +243,15 @@ func (c *claude) claudeJSONSeed(workspace string, gateway *mcpgateway.Registrati
 	enc.SetIndent("", "  ")
 	_ = enc.Encode(seed)
 	return buf.String()
+}
+
+// vmServerName gives claude.ai connectors the host claude's names (claude_ai_<name>),
+// so tool names and permission rules match the host's.
+func vmServerName(server string) string {
+	if display, ok := strings.CutPrefix(server, mcpgateway.ClaudeAIPrefix); ok {
+		return "claude_ai_" + strings.ReplaceAll(display, " ", "_")
+	}
+	return server
 }
 
 func (c *claude) Command(r *msb.Runner, args []string) ([]string, string) {

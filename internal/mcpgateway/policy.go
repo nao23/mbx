@@ -6,11 +6,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"net/http"
 	"sort"
 )
 
-// toolPolicy is which tools of a claude.ai connector are blocked in its claude.ai settings.
+// toolPolicy is which tools of a server are blocked (e.g. in a claude.ai connector's settings). The gateway
+// hides them from tools/list and refuses calls to them.
 type toolPolicy struct {
 	permissions       map[string]string // tool -> effective_max_permission (allow / ask / blocked)
 	defaultPermission string            // for tools not in permissions
@@ -36,48 +36,6 @@ func (p toolPolicy) blockedNames() []string {
 	}
 	sort.Strings(names)
 	return names
-}
-
-// findConnector returns the connector's ID and tool permissions.
-func findConnector(token, display string) (string, toolPolicy, error) {
-	req, _ := http.NewRequest(http.MethodGet, "https://api.anthropic.com/v1/mcp_servers?limit=1000", nil)
-	req.Header.Set("Authorization", "Bearer "+token)
-	req.Header.Set("anthropic-version", "2023-06-01")
-	req.Header.Set("anthropic-beta", "mcp-servers-2025-12-04")
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		return "", toolPolicy{}, err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		body, _ := io.ReadAll(io.LimitReader(resp.Body, 500))
-		return "", toolPolicy{}, fmt.Errorf("list claude.ai connectors: %s: %s", resp.Status, body)
-	}
-	var list struct {
-		Data []struct {
-			ID                   string `json:"id"`
-			DisplayName          string `json:"display_name"`
-			DefaultMaxPermission string `json:"default_max_permission"`
-			Tools                []struct {
-				Name                   string `json:"name"`
-				EffectiveMaxPermission string `json:"effective_max_permission"`
-			} `json:"tools"`
-		} `json:"data"`
-	}
-	if err := json.NewDecoder(resp.Body).Decode(&list); err != nil {
-		return "", toolPolicy{}, err
-	}
-	for _, s := range list.Data {
-		if s.DisplayName != display {
-			continue
-		}
-		p := toolPolicy{permissions: map[string]string{}, defaultPermission: s.DefaultMaxPermission}
-		for _, t := range s.Tools {
-			p.permissions[t.Name] = t.EffectiveMaxPermission
-		}
-		return s.ID, p, nil
-	}
-	return "", toolPolicy{}, fmt.Errorf("no claude.ai connector named %q", display)
 }
 
 // blockedCall reports whether a JSON-RPC request (or batch) calls a blocked tool, with its id and name.

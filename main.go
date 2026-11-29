@@ -460,8 +460,27 @@ func withConfig(fn func(cfg *config.Config) error) error {
 	return fn(cfg)
 }
 
+// mcpStatus is mbx mcp status: the logins of the config's MCP servers, then the claude.ai connectors' token.
+func mcpStatus(cfg *config.Config) error {
+	servers, connectors := cfg.Claude.MCPServers, cfg.Claude.ClaudeAIConnectors
+	if len(servers) == 0 && len(connectors) == 0 {
+		fmt.Println(ui.For(os.Stdout).Dim("No MCP servers in claude.mcp_servers or claude.claude_ai_connectors"))
+		return nil
+	}
+	if len(servers) > 0 {
+		mcpgateway.LoginStatus(cfg, servers)
+	}
+	if len(connectors) > 0 {
+		if len(servers) > 0 {
+			fmt.Println()
+		}
+		mcpgateway.ConnectorStatus(connectors)
+	}
+	return nil
+}
+
 func newMCPCmd() *cobra.Command {
-	status := func(*cobra.Command, []string) error { return withConfig(mcpgateway.LoginStatus) }
+	status := func(*cobra.Command, []string) error { return withConfig(mcpStatus) }
 	cmd := &cobra.Command{
 		Use:   "mcp",
 		Short: "Manage mbx's logins to MCP servers (default: status)",
@@ -488,7 +507,10 @@ func newMCPCmd() *cobra.Command {
 			RunE: func(cmd *cobra.Command, args []string) error {
 				return withConfig(func(cfg *config.Config) error {
 					if len(args) == 0 {
-						return mcpgateway.LoginAll(cfg)
+						if len(cfg.Claude.MCPServers) == 0 {
+							return errors.New("claude.mcp_servers has no servers")
+						}
+						return mcpgateway.LoginAll(cfg, cfg.Claude.MCPServers)
 					}
 					s, ok := cfg.MCPServer(args[0])
 					if !ok {
@@ -504,7 +526,12 @@ func newMCPCmd() *cobra.Command {
 			Args:  cobra.MaximumNArgs(1),
 			RunE: func(cmd *cobra.Command, args []string) error {
 				if len(args) == 0 {
-					return withConfig(mcpgateway.LogoutAll)
+					return withConfig(func(cfg *config.Config) error {
+						if len(cfg.Claude.MCPServers) == 0 {
+							return errors.New("claude.mcp_servers has no servers")
+						}
+						return mcpgateway.LogoutAll(cfg.Claude.MCPServers)
+					})
 				}
 				return mcpgateway.Logout(args[0])
 			},
