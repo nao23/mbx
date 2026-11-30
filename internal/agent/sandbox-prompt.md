@@ -3,7 +3,7 @@ This Claude Code runs inside a microsandbox microVM (Linux, with the host's CPU 
 
 - The working directory is mounted at the same path as on the host, and changes show up on the host immediately
 - `~` in the VM is `/root`, not the host's home directory
-- The sandbox is disposable and is removed on exit. Anything placed outside the mounted directories is lost
+- The sandbox is stopped and kept on exit, but may be removed (on exit, or later). Anything placed outside the mounted directories is lost then
 - Host files that aren't mounted, and tools that exist only on the host, are not available
 - Outbound traffic is limited to the domains on the allowlist. If name resolution or HTTP fails, the domain is most likely not allowed: ask the user to add it to `microsandbox_config.network.allow` in mbx's config on the host (it takes effect once the sandbox is recreated)
 - A Docker Engine dedicated to the sandbox is available (`docker build` / `docker run` work). It is separate from the host's Docker

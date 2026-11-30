@@ -8,8 +8,9 @@ directories: []
 # What mbx run shell starts (ARGS after -- replace it)
 command: [bash]
 
-# Don't remove the sandbox on exit (same as run --keep)
-keep: false
+# Remove the sandbox on exit (same as run --rm). Otherwise it's stopped and kept: mbx run starts it again,
+# and mbx rm removes it
+rm: false
 
 # Clone mode (same as run --clone): instead of mounting the working directory read-write, mount its git
 # repository read-only and clone it to the same path in the VM, at the commit checked out on the host

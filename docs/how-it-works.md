@@ -39,7 +39,7 @@ With `clone: true` in the config or `mbx run --clone`, the agent works in a git 
 - The clone gets the host's remotes (`url`, `pushurl`, `fetch`, `push`) except local paths, its branches and remote-tracking branches, and the upstreams on the remotes it gets. The rest of the repository's `.git/config` stays on the host
 - The working directory must be in a repository's main working tree: a linked worktree's or a submodule's `.git` points to a git dir that isn't mounted. Submodules and Git LFS files aren't fetched
 - The mode is set when the sandbox is created and labelled on it (`mbx.clone=1`). Reconnecting keeps the mode it was created in, with a warning if the config or flags say otherwise
-- The clone goes with the sandbox. To keep the work, push it (with `github` enabled) or keep the sandbox with `--keep`
+- The clone is kept while the sandbox is (stopped on exit, unless `--rm`), and goes when it's removed. Push the work (with `github` enabled) before `mbx rm`
 
 ## Docker in the VM
 

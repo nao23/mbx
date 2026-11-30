@@ -169,9 +169,9 @@ func newConfigCmd() *cobra.Command {
 }
 
 type runOptions struct {
-	name, agent                     string
-	keep, clone, dryRun, showConfig bool
-	rest                            []string // args after --
+	name, agent                   string
+	rm, clone, dryRun, showConfig bool
+	rest                          []string // args after --
 }
 
 // setArgs takes the agent (claude or shell) from the first argument, and ARGS from those after --.
@@ -197,8 +197,9 @@ func newRunCmd() *cobra.Command {
 			Create a sandbox for the current directory, mounted at the same path as on the host, and start
 			claude or a shell in it.
 
-			The sandbox is removed on exit unless --keep is given. If a sandbox with the same name exists, run
-			connects to it instead and leaves it running on exit.
+			On exit, the sandbox is stopped and kept (run starts it again, and mbx rm removes it), or removed
+			with --rm. If a sandbox with the same name exists, run starts it if it's stopped, or joins it if
+			it's running; a run that joins leaves it running on exit.
 
 			With --clone, the current directory's git repository is mounted read-only instead, and cloned to
 			the same path in the VM at the commit checked out on the host. The agent works in the clone, and
@@ -266,7 +267,7 @@ func newRunCmd() *cobra.Command {
 	}
 	fs := cmd.Flags()
 	fs.StringVar(&o.name, "name", "", "sandbox name (default: <agent>-<dir>)")
-	fs.BoolVar(&o.keep, "keep", false, "keep the sandbox on exit")
+	fs.BoolVar(&o.rm, "rm", false, "remove the sandbox on exit (default: stop and keep it)")
 	fs.BoolVar(&o.clone, "clone", false, "work in a clone of the git repository in the VM, with the host's mounted read-only")
 	fs.BoolVar(
 		&o.dryRun,
@@ -291,8 +292,8 @@ func setup(o runOptions, workspace string) (*config.Config, *sandbox.Sandbox, er
 	if cfg.Agent == "shell" && len(cfg.Command) == 0 && len(o.rest) == 0 {
 		return nil, nil, errors.New("shell requires command in the config (or a command after --)")
 	}
-	if o.keep {
-		cfg.Keep = true
+	if o.rm {
+		cfg.Rm = true
 	}
 	if o.clone {
 		cfg.Clone = true
@@ -333,7 +334,7 @@ func newStopCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:               "stop NAME...",
 		Annotations:       needsMsb,
-		Short:             "Stop sandboxes (for those kept with --keep)",
+		Short:             "Stop sandboxes",
 		Args:              cobra.MinimumNArgs(1),
 		ValidArgsFunction: completeSandboxes,
 		RunE: func(cmd *cobra.Command, args []string) error {

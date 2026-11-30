@@ -58,7 +58,7 @@ func TestLoadChoosesByDirectory(t *testing.T) {
 		command: [fish]
 		microsandbox_config: {network: {allow: [a.example.com]}}
 	`)
-	repo := addConfig(t, dir, "repo.yaml", "directories: [/work/repo, ~/src/repo]\nkeep: true\n")
+	repo := addConfig(t, dir, "repo.yaml", "directories: [/work/repo, ~/src/repo]\nrm: true\n")
 	addConfig(t, dir, "notes.md", "not a config file\n")
 	home, _ := os.UserHomeDir()
 
@@ -80,8 +80,8 @@ func TestLoadChoosesByDirectory(t *testing.T) {
 	}
 
 	cfg, _ := Load("/work/repo", "")
-	if !slices.Equal(cfg.Command, []string{"bash"}) || !cfg.Keep {
-		t.Errorf("command = %v, keep = %v; want [bash] (default.yaml isn't layered) and true", cfg.Command, cfg.Keep)
+	if !slices.Equal(cfg.Command, []string{"bash"}) || !cfg.Rm {
+		t.Errorf("command = %v, rm = %v; want [bash] (default.yaml isn't layered) and true", cfg.Command, cfg.Rm)
 	}
 	cfg, _ = Load("/work", "")
 	if !slices.Equal(cfg.Command, []string{"fish"}) || !slices.Equal(allowList(cfg), []string{"a.example.com"}) {
@@ -92,13 +92,13 @@ func TestLoadChoosesByDirectory(t *testing.T) {
 // --config uses the file given, wherever it is and whatever its directories; a missing one is an error
 func TestLoadGivenFile(t *testing.T) {
 	writeConfig(t, "command: [zsh]\n")
-	given := addConfig(t, t.TempDir(), "other.yaml", "directories: [/elsewhere]\nkeep: true\n")
+	given := addConfig(t, t.TempDir(), "other.yaml", "directories: [/elsewhere]\nrm: true\n")
 	cfg, err := Load("/work", given)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, _ := cfg.File(); got != given || !cfg.Keep || !slices.Equal(cfg.Command, []string{"bash"}) {
-		t.Errorf("file = %s, keep = %v, command = %v", got, cfg.Keep, cfg.Command)
+	if got, _ := cfg.File(); got != given || !cfg.Rm || !slices.Equal(cfg.Command, []string{"bash"}) {
+		t.Errorf("file = %s, rm = %v, command = %v", got, cfg.Rm, cfg.Command)
 	}
 	if _, err := Load("/work", filepath.Join(t.TempDir(), "missing.yaml")); err == nil {
 		t.Error("missing --config file: want an error")

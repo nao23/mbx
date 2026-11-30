@@ -19,7 +19,7 @@ type Config struct {
 	Directories       []string                 `yaml:"directories"`
 	Agent             string                   `yaml:"-"` // what run starts: claude or shell, from the command line
 	Command           []string                 `yaml:"command"`
-	Keep              bool                     `yaml:"keep"`
+	Rm                bool                     `yaml:"rm"`
 	Clone             bool                     `yaml:"clone"`
 	Setup             string                   `yaml:"setup"`
 	Microsandbox      map[string]any           `yaml:"microsandbox_config"`

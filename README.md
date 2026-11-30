@@ -4,7 +4,7 @@ A CLI that runs a coding agent (or a shell) inside a [microsandbox](https://docs
 
 - Mounts the current directory into the VM at the same path as on the host. Changes show up on the host immediately
 - Or, in clone mode (`--clone`), the agent works in a git clone private to the VM, with the host repository mounted read-only
-- Sandboxes are disposable. They're removed on exit
+- Sandboxes are stopped and kept on exit, and the next run starts them again. `--rm` removes them instead
 - Outbound traffic is limited to the domains on the allowlist
 - Secret values (tokens) never enter the VM. The VM gets a placeholder, and a proxy swaps in the real value as it's sent
 - A Docker Engine dedicated to the VM is available. Images for other architectures also run, under QEMU
@@ -95,7 +95,7 @@ mbx run claude                   # start claude
 mbx run claude -- -p "..."       # pass arguments to claude
 mbx run shell                    # start a shell (bash by default)
 mbx run shell -- make test       # start any command
-mbx run claude --keep            # keep the sandbox after exit
+mbx run claude --rm              # remove the sandbox on exit (by default, it's stopped and kept)
 mbx run claude --clone           # work in a clone of the repository in the VM (the host's is mounted read-only)
 mbx run claude --dry-run         # only show the steps (runs nothing, fetches no secrets)
 mbx run claude --show-config     # only show the config used (which file, and why), with the options applied
@@ -109,7 +109,7 @@ mbx run claude --config ~/work.yaml  # use this config file (any command takes -
 | `mbx config defaults` | Show every setting with its default and a description |
 | `mbx run claude\|shell [OPTIONS] [-- ARGS...]` | Create a sandbox and start the agent in it. If a sandbox with the same name exists, connect to it |
 | `mbx ls` | List the sandboxes mbx created |
-| `mbx stop NAME...` | Stop sandboxes (for those kept with `--keep`) |
+| `mbx stop NAME...` | Stop sandboxes |
 | `mbx rm NAME...` | Remove sandboxes |
 | `mbx secret rotate [OPTIONS]` | Fetch the sandboxes' secrets again and swap in the new values, without a restart |
 | `mbx build -t IMAGE [-f DOCKERFILE] [CONTEXT]` | Build an image for the VMs and load it into microsandbox (`--default` for the default image) |
@@ -157,7 +157,7 @@ microsandbox_flags:             # msb create flags (flag name: value)
 
 # --- mbx's extensions ---
 command: [bash]                 # the command mbx run shell starts
-keep: false                     # don't remove the sandbox on exit (same as run --keep)
+rm: false                       # remove the sandbox on exit instead of stopping it (same as run --rm)
 clone: false                    # work in a clone of the repository in the VM (same as run --clone)
 setup: |                        # run in the VM on every start, before the agent
   make deps
@@ -297,7 +297,7 @@ mcp_gateway:
 4. [Host → VM] Create the sandbox with `msb create`. `microsandbox_flags`, mounts and secrets are passed as flags
 5. [VM] Set up the VM with a script passed to `msb exec <name> -- sh -s` on every start (so a kept sandbox gets the current one). It's assembled from the enabled features (registering QEMU, starting Docker Engine, wrapping uv, logging in to ECR, rewriting GitHub URLs for git)
 6. [VM] Start claude with `msb exec -t`
-7. [Host] Remove the sandbox on exit
+7. [Host] Stop the sandbox on exit (remove it with `--rm`). Only the run that created or started it does this; a run that joined a running one leaves it running
 
 See [docs/how-it-works.md](docs/how-it-works.md) for the network, Docker in the VM, what is shared with the host's `~/.claude`, and the MCP gateway.
 

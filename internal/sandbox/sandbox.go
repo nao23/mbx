@@ -83,9 +83,10 @@ func (s *Sandbox) Run(args []string) (int, error) {
 		return 0, err
 	}
 
-	// Only the run that created the sandbox removes it, so a second session (e.g. a shell joined with
-	// --name claude-<dir>) doesn't pull it out from under the first
+	// joined is a run that joins a running sandbox (e.g. a shell joined with --name claude-<dir>). It leaves
+	// the sandbox running on exit, so as not to pull it out from under the run that started it
 	var gateway *mcpgateway.Registration
+	joined := false
 	if status, ok := msb.Status(name); ok {
 		if err := s.keepCreatedMode(); err != nil {
 			return 0, err
@@ -102,10 +103,11 @@ func (s *Sandbox) Run(args []string) (int, error) {
 				return 0, err
 			}
 		} else {
+			joined = true
 			r.Step(
 				msb.OnHost,
 				"Reconnect to the existing sandbox",
-				name+" is running; creation and seeding are skipped, and it's left running on exit",
+				name+" is running; creation and seeding are skipped, and it's left running on exit (its own run stops it)",
 			)
 		}
 	} else {
@@ -122,20 +124,24 @@ func (s *Sandbox) Run(args []string) (int, error) {
 			remove(r, name)
 			return 0, err
 		}
-		if !cfg.Keep {
-			defer remove(r, name)
-		}
+	}
+	switch {
+	case joined:
+	case cfg.Rm:
+		defer remove(r, name)
+	default:
+		defer stop(r, name)
 	}
 
 	fs := features(cfg, s.workspace, s.repo, gateway)
 	if err := setupGuest(r, fs, name); err != nil {
 		return 0, err
 	}
-	stop, err := postStart(r, fs, name)
+	stopTasks, err := postStart(r, fs, name)
 	if err != nil {
 		return 0, err
 	}
-	defer stop()
+	defer stopTasks()
 
 	err = s.start(args)
 	var exitErr *exec.ExitError
@@ -300,6 +306,11 @@ func Remove(names ...string) {
 	for _, name := range names {
 		remove(r, name)
 	}
+}
+
+func stop(r *msb.Runner, name string) {
+	r.Step(msb.OnHost, "Stop the sandbox", "It's kept: mbx run starts it again, and mbx rm removes it")
+	_ = r.Task(ui.Err.Bold(name), "stop", "--quiet", name)
 }
 
 func remove(r *msb.Runner, name string) {
