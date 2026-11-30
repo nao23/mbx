@@ -169,9 +169,9 @@ func newConfigCmd() *cobra.Command {
 }
 
 type runOptions struct {
-	name, agent              string
-	keep, dryRun, showConfig bool
-	rest                     []string // args after --
+	name, agent                     string
+	keep, clone, dryRun, showConfig bool
+	rest                            []string // args after --
 }
 
 // setArgs takes the agent (claude or shell) from the first argument, and ARGS from those after --.
@@ -200,12 +200,17 @@ func newRunCmd() *cobra.Command {
 			The sandbox is removed on exit unless --keep is given. If a sandbox with the same name exists, run
 			connects to it instead and leaves it running on exit.
 
+			With --clone, the current directory's git repository is mounted read-only instead, and cloned to
+			the same path in the VM at the commit checked out on the host. The agent works in the clone, and
+			its changes stay in the VM. The mode is set at creation; a reconnect keeps it.
+
 			ARGS after -- go to claude. For shell, they replace the configured command (default: bash).
 		`),
 		Example: examples(
 			"mbx run claude",
 			`mbx run claude -- -p "summarize this repo"`,
 			"mbx run shell -- make test",
+			"mbx run claude --clone",
 			"mbx run claude --dry-run",
 			"mbx run shell --show-config",
 		),
@@ -262,6 +267,7 @@ func newRunCmd() *cobra.Command {
 	fs := cmd.Flags()
 	fs.StringVar(&o.name, "name", "", "sandbox name (default: <agent>-<dir>)")
 	fs.BoolVar(&o.keep, "keep", false, "keep the sandbox on exit")
+	fs.BoolVar(&o.clone, "clone", false, "work in a clone of the git repository in the VM, with the host's mounted read-only")
 	fs.BoolVar(
 		&o.dryRun,
 		"dry-run",
@@ -287,6 +293,9 @@ func setup(o runOptions, workspace string) (*config.Config, *sandbox.Sandbox, er
 	}
 	if o.keep {
 		cfg.Keep = true
+	}
+	if o.clone {
+		cfg.Clone = true
 	}
 
 	sb, err := sandbox.New(cfg, workspace, o.name, o.dryRun)

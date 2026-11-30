@@ -24,6 +24,15 @@ import (
 //go:embed sandbox-prompt.md
 var sandboxPrompt string
 
+// In clone mode, the prompt's line on the mounted working directory is replaced
+const (
+	mountedLine = "- The working directory is mounted at the same path as on the host, and changes show up on the host immediately\n"
+	clonedLine  = "- The working directory is a git clone private to the VM, at the same path as on the host. " +
+		"It was cloned at the commit checked out on the host, without the host's uncommitted changes. " +
+		"Changes here don't reach the host and are lost when the sandbox is removed. " +
+		"The host repository is mounted read-only at " + feature.CloneSource + "\n"
+)
+
 type claude struct {
 	cfg       *config.Config
 	telemetry []string // OTEL endpoint hosts
@@ -258,6 +267,9 @@ func (c *claude) Command(r *msb.Runner, args []string) ([]string, string) {
 	r.Step(msb.OnVM, "Start claude", "The global CLAUDE.md is written for the host, so append a description of the sandbox to the system prompt")
 	// dry-run shows where the long prompt comes from instead of its contents
 	prompt, shownPrompt := sandboxPrompt, "<mbx's built-in prompt"
+	if c.cfg.Clone {
+		prompt = strings.Replace(prompt, mountedLine, clonedLine, 1)
+	}
 	fs, _ := feature.Enabled(c.cfg) // checked by validate
 	for _, f := range fs {
 		if f.Prompt != "" {

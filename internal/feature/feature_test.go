@@ -241,6 +241,7 @@ func TestScripts(t *testing.T) {
 		"uv.sh":        uvScript,
 		"ecr.sh":       ecrScript,
 		"github.sh":    githubScript,
+		"clone.sh":     cloneScript,
 	} {
 		if _, err := parser.Parse(strings.NewReader(script), name); err != nil {
 			t.Errorf("%s doesn't parse: %v", name, err)

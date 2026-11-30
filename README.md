@@ -3,6 +3,7 @@
 A CLI that runs a coding agent (or a shell) inside a [microsandbox](https://docs.microsandbox.dev) microVM. Claude Code is the only agent supported so far 😢
 
 - Mounts the current directory into the VM at the same path as on the host. Changes show up on the host immediately
+- Or, in clone mode (`--clone`), the agent works in a git clone private to the VM, with the host repository mounted read-only
 - Sandboxes are disposable. They're removed on exit
 - Outbound traffic is limited to the domains on the allowlist
 - Secret values (tokens) never enter the VM. The VM gets a placeholder, and a proxy swaps in the real value as it's sent
@@ -95,6 +96,7 @@ mbx run claude -- -p "..."       # pass arguments to claude
 mbx run shell                    # start a shell (bash by default)
 mbx run shell -- make test       # start any command
 mbx run claude --keep            # keep the sandbox after exit
+mbx run claude --clone           # work in a clone of the repository in the VM (the host's is mounted read-only)
 mbx run claude --dry-run         # only show the steps (runs nothing, fetches no secrets)
 mbx run claude --show-config     # only show the config used (which file, and why), with the options applied
 mbx run claude --config ~/work.yaml  # use this config file (any command takes --config)
@@ -156,6 +158,7 @@ microsandbox_flags:             # msb create flags (flag name: value)
 # --- mbx's extensions ---
 command: [bash]                 # the command mbx run shell starts
 keep: false                     # don't remove the sandbox on exit (same as run --keep)
+clone: false                    # work in a clone of the repository in the VM (same as run --clone)
 setup: |                        # run in the VM on every start, before the agent
   make deps
 

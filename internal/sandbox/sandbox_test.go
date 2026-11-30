@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -121,7 +122,7 @@ func TestMicrosandboxFlags(t *testing.T) {
 // The setup script holds the enabled features' parts only, and is empty with none
 func TestSetupScript(t *testing.T) {
 	cfg := loadConfig(t, "docker: {enabled: false, emulation: false}\nuv: {vm_venv: false}\n", "/work")
-	if s := setupScript(features(cfg, "/work", nil)); s != "" {
+	if s := setupScript(features(cfg, "/work", "", nil)); s != "" {
 		t.Errorf("setupScript with nothing enabled = %q, want empty", s)
 	}
 
@@ -129,7 +130,7 @@ func TestSetupScript(t *testing.T) {
 		docker: {enabled: true, emulation: false, ecr: {enabled: true, registry: 123456789012.dkr.ecr.ap-northeast-1.amazonaws.com}}
 		github: {enabled: true}
 	`, "/work")
-	s := setupScript(features(cfg, "/work", nil))
+	s := setupScript(features(cfg, "/work", "", nil))
 	for _, want := range []string{
 		"set -e",
 		"dockerd",
@@ -168,7 +169,7 @@ func captureStdout(t *testing.T, fn func()) string {
 func TestSetupGuestPassesScriptOnStdin(t *testing.T) {
 	cfg := loadConfig(t, "docker: {enabled: false, emulation: false}\nsetup: echo ${HOME}\n", "/work")
 	out := captureStdout(t, func() {
-		if err := setupGuest(&msb.Runner{DryRun: true}, features(cfg, "/work", nil), "sb"); err != nil {
+		if err := setupGuest(&msb.Runner{DryRun: true}, features(cfg, "/work", "", nil), "sb"); err != nil {
 			t.Fatal(err)
 		}
 	})
@@ -187,7 +188,7 @@ func TestBuildPlanShell(t *testing.T) {
 		github: {enabled: true}
 	`, "/work/repo")
 	cfg.Agent = "shell"
-	p := buildPlan(cfg, "/work/repo", "shell-repo", nil)
+	p := buildPlan(cfg, "/work/repo", "", "shell-repo", nil)
 
 	if _, ok := p.conf["network"]; ok {
 		t.Error("--conf has network; it goes to --net-conf")
@@ -230,6 +231,37 @@ func TestBuildPlanShell(t *testing.T) {
 	}
 }
 
+// Clone mode: the repository is mounted read-only instead of the workspace read-write, the workdir is made
+// at creation, the clone label is set, and the clone runs first in the setup script
+func TestBuildPlanClone(t *testing.T) {
+	cfg := loadConfig(t, "docker: {enabled: false, emulation: false}\n", "/work/repo/sub")
+	cfg.Agent = "shell"
+	p := buildPlan(cfg, "/work/repo/sub", "/work/repo", "shell-sub", nil)
+
+	if got := flagValues(p.flags, "--volume"); !slices.Equal(got, []string{"/work/repo:/mnt/mbx/source:ro"}) {
+		t.Errorf("--volume = %v, want only the repository, read-only", got)
+	}
+	if got := flagValues(p.flags, "--workdir"); !slices.Equal(got, []string{"/work/repo/sub"}) {
+		t.Errorf("--workdir = %v", got)
+	}
+	if got := flagValues(p.flags, "--label"); !slices.Contains(got, "mbx.clone=1") {
+		t.Errorf("--label = %v, want mbx.clone=1", got)
+	}
+	want := []any{map[string]any{"mkdir": map[string]any{"path": "/work/repo/sub"}}}
+	if got := p.conf["patches"]; !reflect.DeepEqual(got, want) {
+		t.Errorf("patches = %v, want %v", got, want)
+	}
+
+	s := setupScript(features(cfg, "/work/repo/sub", "/work/repo", nil))
+	if !strings.Contains(s, "src=/mnt/mbx/source\nstore=/var/lib/mbx/clone\ndest=/work/repo\nworkdir=/work/repo/sub\n") ||
+		!strings.Contains(s, `mount --bind "$store" "$dest"`) || !strings.Contains(s, "git reset -q --hard") {
+		t.Errorf("setupScript lacks the clone:\n%s", s)
+	}
+	if clone, uv := strings.Index(s, "Mount the clone"), strings.Index(s, "UV_PROJECT_ENVIRONMENT"); clone < 0 || uv < 0 || clone > uv {
+		t.Errorf("the clone isn't first in the setup script:\n%s", s)
+	}
+}
+
 // The claude plan: the host ~/.claude mounts that exist, the token secret, allowed hosts (OTEL, gateway),
 // the .claude.json seed (onboarding, trust, MCP servers) and the org settings copy
 func TestBuildPlanClaude(t *testing.T) {
@@ -245,7 +277,7 @@ func TestBuildPlanClaude(t *testing.T) {
 	})
 	cfg := loadConfig(t, "docker: {enabled: false}\n", "/work/repo")
 	gateway := &mcpgateway.Registration{ID: "ab12cd34", Servers: []string{"example", "claudeai:Google Drive"}}
-	p := buildPlan(cfg, "/work/repo", "claude-repo", gateway)
+	p := buildPlan(cfg, "/work/repo", "", "claude-repo", gateway)
 
 	home, _ := os.UserHomeDir()
 	host := filepath.Join(home, ".claude")
@@ -270,7 +302,7 @@ func TestBuildPlanClaude(t *testing.T) {
 	if got, want := flagValues(p.flags, "--vsock"), []string{home + "/.local/state/mbx/mcp-gateway/s/ab12cd34.sock:41837"}; !slices.Equal(got, want) {
 		t.Errorf("--vsock = %v, want %v", got, want)
 	}
-	if s := setupScript(features(cfg, "/work/repo", gateway)); !strings.Contains(s, "port=41837\n") || !strings.Contains(s, `"VSOCK-CONNECT:2:$port"`) {
+	if s := setupScript(features(cfg, "/work/repo", "", gateway)); !strings.Contains(s, "port=41837\n") || !strings.Contains(s, `"VSOCK-CONNECT:2:$port"`) {
 		t.Errorf("setup script lacks the MCP bridge:\n%s", s)
 	}
 
@@ -334,7 +366,7 @@ func TestBuildPlanClaudeWithoutHostState(t *testing.T) {
 		claude:
 		  host_share: {sessions: false, config: false}
 	`, "/work/repo")
-	p := buildPlan(cfg, "/work/repo", "claude-repo", nil)
+	p := buildPlan(cfg, "/work/repo", "", "claude-repo", nil)
 	if got := flagValues(p.flags, "--volume"); !slices.Equal(got, []string{"/work/repo:/work/repo"}) {
 		t.Errorf("--volume = %v, want only the workspace", got)
 	}

@@ -11,6 +11,12 @@ command: [bash]
 # Don't remove the sandbox on exit (same as run --keep)
 keep: false
 
+# Clone mode (same as run --clone): instead of mounting the working directory read-write, mount its git
+# repository read-only and clone it to the same path in the VM, at the commit checked out on the host
+# (uncommitted changes aren't carried over). The agent's changes stay in the VM and go with the sandbox.
+# Set when the sandbox is created; a reconnect keeps the mode it was created in
+clone: false
+
 # A shell script run in the VM (in the workspace) on every start, after mbx's own setup and before the agent.
 # Write it to be safe to run again. A failure stops the run
 setup: ""

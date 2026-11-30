@@ -93,6 +93,18 @@ func TestClaudeCommand(t *testing.T) {
 	}
 }
 
+// In clone mode, the prompt describes the clone instead of the mounted working directory
+func TestClaudeCommandClone(t *testing.T) {
+	if !strings.Contains(sandboxPrompt, mountedLine) {
+		t.Fatalf("sandbox-prompt.md lacks the line clone mode replaces: %q", mountedLine)
+	}
+	cfg := loadConfig(t, "clone: true\n")
+	got, _ := newClaude(cfg).Command(&msb.Runner{}, nil)
+	if want := strings.Replace(sandboxPrompt, mountedLine, clonedLine, 1); len(got) != 3 || got[2] != want {
+		t.Errorf("Command in clone mode = %q", got)
+	}
+}
+
 // host_share.skills mounts the named skills (or all with "*") read-only, from where their symlinks point;
 // directories without SKILL.md and unknown names are skipped
 func TestClaudeSkills(t *testing.T) {

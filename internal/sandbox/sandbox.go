@@ -28,6 +28,7 @@ type Sandbox struct {
 	ag        agent.Agent
 	name      string
 	workspace string
+	repo      string // clone mode: the host repository's top level, cloned to the same path in the VM
 	r         *msb.Runner
 }
 
@@ -41,7 +42,31 @@ func New(cfg *config.Config, workspace, name string, dryRun bool) (*Sandbox, err
 	}
 	ag, _ := agent.New(cfg) // checked by validate
 
-	return &Sandbox{cfg: cfg, ag: ag, name: name, workspace: workspace, r: &msb.Runner{DryRun: dryRun}}, nil
+	s := &Sandbox{cfg: cfg, ag: ag, name: name, workspace: workspace, r: &msb.Runner{DryRun: dryRun}}
+	if cfg.Clone {
+		var err error
+		if s.repo, err = feature.RepoTopLevel(workspace); err != nil {
+			return nil, err
+		}
+	}
+	return s, nil
+}
+
+// keepCreatedMode switches to the mode (mount or clone) the existing sandbox was created in, as it can't change.
+func (s *Sandbox) keepCreatedMode() error {
+	created := msb.Labels(s.name)[labelClone] == "1"
+	if created == s.cfg.Clone {
+		return nil
+	}
+	mode := map[bool]string{false: "mount", true: "clone"}
+	ui.Warn(fmt.Sprintf("%s was created in %s mode and stays in it (to change, remove it: mbx rm %s)", s.name, mode[created], s.name))
+	s.cfg.Clone, s.repo = created, ""
+	if created {
+		var err error
+		s.repo, err = feature.RepoTopLevel(s.workspace)
+		return err
+	}
+	return nil
 }
 
 // Run creates the sandbox or reconnects to it, runs the agent with the terminal attached,
@@ -54,7 +79,7 @@ func (s *Sandbox) Run(args []string) (int, error) {
 			return 0, err
 		}
 	}
-	if _, err := resolveSecrets(r, cfg, features(cfg, s.workspace, nil), func(string) bool { return true }); err != nil {
+	if _, err := resolveSecrets(r, cfg, features(cfg, s.workspace, s.repo, nil), func(string) bool { return true }); err != nil {
 		return 0, err
 	}
 
@@ -62,6 +87,9 @@ func (s *Sandbox) Run(args []string) (int, error) {
 	// --name claude-<dir>) doesn't pull it out from under the first
 	var gateway *mcpgateway.Registration
 	if status, ok := msb.Status(name); ok {
+		if err := s.keepCreatedMode(); err != nil {
+			return 0, err
+		}
 		// The gateway may have stopped since the sandbox was created (e.g. on a reboot)
 		if gateway = mcpgateway.Registered(name); gateway != nil {
 			if err := mcpgateway.StartFor(r, gateway); err != nil {
@@ -87,7 +115,10 @@ func (s *Sandbox) Run(args []string) (int, error) {
 				return 0, err
 			}
 		}
-		if err := create(r, cfg, buildPlan(cfg, s.workspace, name, gateway), s.workspace, name); err != nil {
+		if s.repo != "" && feature.HasChanges(s.repo) {
+			ui.Warn("clone mode: the clone gets " + r.Disp(s.repo) + "'s checked-out commit only, not its uncommitted changes or untracked files")
+		}
+		if err := create(r, cfg, buildPlan(cfg, s.workspace, s.repo, name, gateway), s.workspace, name); err != nil {
 			remove(r, name)
 			return 0, err
 		}
@@ -96,7 +127,7 @@ func (s *Sandbox) Run(args []string) (int, error) {
 		}
 	}
 
-	fs := features(cfg, s.workspace, gateway)
+	fs := features(cfg, s.workspace, s.repo, gateway)
 	if err := setupGuest(r, fs, name); err != nil {
 		return 0, err
 	}
@@ -193,6 +224,7 @@ const (
 	labelMbx       = "mbx"
 	labelAgent     = "mbx.agent"
 	labelWorkspace = "mbx.workspace"
+	labelClone     = "mbx.clone"
 )
 
 func List() error {

@@ -54,15 +54,16 @@ func microsandboxFlags(cfg *config.Config) ([]msb.Flag, error) {
 	return flags, nil
 }
 
-// buildPlan builds what's passed to msb create. gateway may be nil.
-func buildPlan(cfg *config.Config, workspace, name string, gateway *mcpgateway.Registration) plan {
+// buildPlan builds what's passed to msb create. repo is the host repository in clone mode, else "".
+// gateway may be nil.
+func buildPlan(cfg *config.Config, workspace, repo, name string, gateway *mcpgateway.Registration) plan {
 	conf := map[string]any{}
 	for k, v := range cfg.Microsandbox {
 		if k != "network" {
 			conf[k] = v
 		}
 	}
-	features := features(cfg, workspace, gateway)
+	features := features(cfg, workspace, repo, gateway)
 	// The features' patches go after the user's own
 	for _, f := range features {
 		if len(f.Patches) > 0 {
@@ -71,15 +72,21 @@ func buildPlan(cfg *config.Config, workspace, name string, gateway *mcpgateway.R
 		}
 	}
 
-	// The workspace is mounted at the host's path, so its session directory (projects/<path>) matches the host's
+	// The workspace is at the host's path (mounted, or cloned in clone mode), so its session directory
+	// (projects/<path>) matches the host's
+	const labelNote = "Labels that mark it as mbx's, for mbx ls"
 	flags := []msb.Flag{
 		{Name: "--name", Value: name, Note: "Sandbox"},
-		{Name: "--label", Value: labelMbx + "=1", Note: "Labels that mark it as mbx's, for mbx ls"},
-		{Name: "--label", Value: labelAgent + "=" + cfg.Agent, Note: "Labels that mark it as mbx's, for mbx ls"},
-		{Name: "--label", Value: labelWorkspace + "=" + workspace, Note: "Labels that mark it as mbx's, for mbx ls"},
-		{Name: "--volume", Value: workspace + ":" + workspace, Note: "Workspace (same path as on the host)"},
-		{Name: "--workdir", Value: workspace, Note: "Workspace (same path as on the host)"},
+		{Name: "--label", Value: labelMbx + "=1", Note: labelNote},
+		{Name: "--label", Value: labelAgent + "=" + cfg.Agent, Note: labelNote},
+		{Name: "--label", Value: labelWorkspace + "=" + workspace, Note: labelNote},
 	}
+	if repo != "" {
+		flags = append(flags, msb.Flag{Name: "--label", Value: labelClone + "=1", Note: "Created in clone mode, kept on reconnect"})
+	} else {
+		flags = append(flags, msb.Flag{Name: "--volume", Value: workspace + ":" + workspace, Note: "Workspace (same path as on the host)"})
+	}
+	flags = append(flags, msb.Flag{Name: "--workdir", Value: workspace, Note: "Workspace (same path as on the host)"})
 	extra, _ := microsandboxFlags(cfg) // checked by validate
 	flags = append(flags, extra...)
 	for _, f := range features {
