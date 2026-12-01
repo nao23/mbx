@@ -87,10 +87,9 @@ git:
 github:
   enabled: false
   secret_source: {env: GH_TOKEN}    # the host's environment variable of the same name
-  # Allow port 22 by GitHub's IP ranges (from api.github.com/meta), for SSH such as ssh-keyscan. By IP, it also
-  # connects without microsandbox's 5s wait on domain rules
-  fast_ssh_keyscan: false
   # More GitHub hosts to allow, by group:
+  # - ssh: port 22 to GitHub's git IP ranges (from api.github.com/meta), for SSH such as ssh-keyscan. By IP,
+  #   it also connects without microsandbox's 5s wait on domain rules
   # - actions_storage: Actions artifact and log storage (from api.github.com/meta), for gh run download and
   #   gh run view --log
   allow: []

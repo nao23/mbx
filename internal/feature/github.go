@@ -27,22 +27,21 @@ func newGitHub(cfg *config.Config) (*Feature, error) {
 	f := &Feature{
 		Name:   "github",
 		Secret: githubSecret(cfg),
-		// HTTPS only: SSH (port 22) only with fast_ssh_keyscan, which allows it by IP
+		// HTTPS only: SSH (port 22) only with allow: [ssh], which allows it by IP
 		Allow: []string{
 			"github.com:tcp:443", "api.github.com:tcp:443", // the token's destinations
 			"codeload.github.com:tcp:443", "*.githubusercontent.com:tcp:443", "ghcr.io:tcp:443",
 		},
 		Setup: &Setup{"Rewrite git's GitHub SSH URLs to HTTPS with $GH_TOKEN (a placeholder, swapped on send)", githubScript},
 	}
-	if g.FastSSHKeyscan {
-		f.Allow = append(f.Allow, githubSSHRules()...)
-	}
 	for _, group := range g.Allow {
 		switch group {
+		case "ssh":
+			f.Allow = append(f.Allow, githubSSHRules()...)
 		case "actions_storage":
 			f.Allow = append(f.Allow, githubActionsStorage()...)
 		default:
-			return nil, fmt.Errorf("github.allow: unknown group %q (known: actions_storage)", group)
+			return nil, fmt.Errorf("github.allow: unknown group %q (known: ssh, actions_storage)", group)
 		}
 	}
 	return f, nil

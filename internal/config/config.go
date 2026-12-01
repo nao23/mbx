@@ -94,10 +94,9 @@ func ECRRegion(registry string) string {
 }
 
 type GitHubConfig struct {
-	Enabled        bool          `yaml:"enabled"`
-	SecretSource   secret.Source `yaml:"secret_source"`
-	FastSSHKeyscan bool          `yaml:"fast_ssh_keyscan"`
-	Allow          []string      `yaml:"allow"`
+	Enabled      bool          `yaml:"enabled"`
+	SecretSource secret.Source `yaml:"secret_source"`
+	Allow        []string      `yaml:"allow"`
 }
 
 // Dir is the config dir, which holds the config files

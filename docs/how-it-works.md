@@ -25,8 +25,9 @@ A secret's destination is added to the allowlist and to the TLS interception tar
 
 ### GitHub
 
-- `github.fast_ssh_keyscan` fetches GitHub's git IP ranges from its public `api.github.com/meta` and allows port 22 to them as IP rules placed before the domains. GitHub's domains are allowed on port 443 only, so SSH to GitHub (`ssh-keyscan` during builds, etc.) needs it. By IP, it also connects without microsandbox's wait on domain rules
-- `github.allow` adds groups of GitHub hosts. `actions_storage` allows the Actions artifact and log storage hosts (`productionresultssa*.blob.core.windows.net`, for `gh run download` and `gh run view --log`) listed in the same `api.github.com/meta`. They're Azure Blob Storage accounts, so mbx allows only GitHub's, not `*.blob.core.windows.net`
+- `github.allow` adds groups of GitHub hosts, both from GitHub's public `api.github.com/meta`
+  - `ssh` allows port 22 to GitHub's git IP ranges as IP rules placed before the domains. GitHub's domains are allowed on port 443 only, so SSH to GitHub (`ssh-keyscan` during builds, etc.) needs it. By IP, it also connects without microsandbox's wait on domain rules
+  - `actions_storage` allows the Actions artifact and log storage hosts (`productionresultssa*.blob.core.windows.net`, for `gh run download` and `gh run view --log`). They're Azure Blob Storage accounts, so mbx allows only GitHub's, not `*.blob.core.windows.net`
 - git in the VM rewrites `git@github.com:` / `ssh://git@github.com/` to HTTPS, so it uses the token instead of SSH
 
 ## Clone mode

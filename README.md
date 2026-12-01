@@ -192,8 +192,8 @@ git:                            # copy the host's git settings when the sandbox 
 github:                         # make a GitHub token available
   enabled: false
   secret_source: {command: gh auth token}   # defaults to the host's GH_TOKEN
-  fast_ssh_keyscan: false       # let SSH to GitHub (ssh-keyscan, etc.) through without waiting
-  allow: [actions_storage]      # more GitHub hosts to allow, by group (actions_storage: Actions artifacts and logs)
+  allow: [ssh, actions_storage] # more GitHub hosts to allow, by group (ssh: SSH to GitHub,
+                                #   actions_storage: Actions artifacts and logs)
 
 uv:
   vm_venv: true                 # uv in the VM keeps project virtualenvs in the VM (not .venv)

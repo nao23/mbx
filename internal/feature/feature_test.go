@@ -131,7 +131,7 @@ var githubHosts = []string{
 }
 
 // github sends GH_TOKEN (from the host's GH_TOKEN) to github.com (git) and api.github.com (gh), and allows
-// only its fixed hosts without fast_ssh_keyscan or allow. An unknown allow group is an error
+// only its fixed hosts without allow. An unknown allow group is an error
 func TestGitHub(t *testing.T) {
 	f, _ := newGitHub(loadConfig(t, "github: {enabled: true}\n"))
 	if f.Secret.Env != "GH_TOKEN" || !slices.Equal(f.Secret.Hosts, []string{"github.com", "api.github.com"}) ||
@@ -146,7 +146,7 @@ func TestGitHub(t *testing.T) {
 	}
 }
 
-// From /meta (fetched once per process), fast_ssh_keyscan also allows port 22 to GitHub's IPv4 git ranges, and
+// From /meta (fetched once per process), allow: [ssh] also allows port 22 to GitHub's IPv4 git ranges, and
 // allow: [actions_storage] the Actions artifact storage hosts; nothing more if /meta can't be read
 func TestGitHubMeta(t *testing.T) {
 	requests := 0
@@ -170,9 +170,9 @@ func TestGitHubMeta(t *testing.T) {
 
 	useMeta(meta.URL)
 	for yamlText, want := range map[string][]string{
-		"github: {enabled: true, fast_ssh_keyscan: true}\n":                           slices.Concat(githubHosts, ssh),
-		"github: {enabled: true, allow: [actions_storage]}\n":                         slices.Concat(githubHosts, storage),
-		"github: {enabled: true, fast_ssh_keyscan: true, allow: [actions_storage]}\n": slices.Concat(githubHosts, ssh, storage),
+		"github: {enabled: true, allow: [ssh]}\n":                  slices.Concat(githubHosts, ssh),
+		"github: {enabled: true, allow: [actions_storage]}\n":      slices.Concat(githubHosts, storage),
+		"github: {enabled: true, allow: [ssh, actions_storage]}\n": slices.Concat(githubHosts, ssh, storage),
 	} {
 		if f, _ := newGitHub(loadConfig(t, yamlText)); !slices.Equal(f.Allow, want) {
 			t.Errorf("%s: Allow = %v, want %v", yamlText, f.Allow, want)
@@ -183,7 +183,7 @@ func TestGitHubMeta(t *testing.T) {
 	}
 
 	useMeta(meta.URL + "/missing\x00") // an invalid URL: the request fails
-	cfg := loadConfig(t, "github: {enabled: true, fast_ssh_keyscan: true, allow: [actions_storage]}\n")
+	cfg := loadConfig(t, "github: {enabled: true, allow: [ssh, actions_storage]}\n")
 	if f, _ := newGitHub(cfg); !slices.Equal(f.Allow, githubHosts) {
 		t.Errorf("Allow when /meta can't be read = %v, want %v", f.Allow, githubHosts)
 	}
