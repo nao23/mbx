@@ -95,6 +95,8 @@ mbx run claude                   # start claude
 mbx run claude -- -p "..."       # pass arguments to claude
 mbx run shell                    # start a shell (bash by default)
 mbx run shell -- make test       # start any command
+mbx exec                         # a shell in this directory's sandbox (e.g. the one claude runs in)
+mbx exec -- make test            # any command in it
 mbx run claude --rm              # remove the sandbox on exit (by default, it's stopped and kept)
 mbx run claude --clone           # work in a clone of the repository in the VM (the host's is mounted read-only)
 mbx run claude --dry-run         # only show the steps (runs nothing, fetches no secrets)
@@ -108,6 +110,7 @@ mbx run claude --config ~/work.yaml  # use this config file (any command takes -
 | `mbx config edit [--new] [NAME]` | Open the current directory's config file (or NAME) in the editor, and check it. `--new` makes one for the current directory first |
 | `mbx config defaults` | Show every setting with its default and a description |
 | `mbx run claude\|shell [OPTIONS] [-- ARGS...]` | Create a sandbox and start the agent in it. If a sandbox with the same name exists, connect to it |
+| `mbx exec [--name NAME] [-- COMMAND...]` | Run a shell (or a command) in a running sandbox: the current directory's, or NAME |
 | `mbx ls` | List the sandboxes mbx created |
 | `mbx stop NAME...` | Stop sandboxes |
 | `mbx rm NAME...` | Remove sandboxes |

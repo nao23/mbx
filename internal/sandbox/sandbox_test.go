@@ -262,6 +262,25 @@ func TestBuildPlanClone(t *testing.T) {
 	}
 }
 
+// within: the workspace itself and directories under it, not a sibling with a common prefix or a parent
+func TestWithin(t *testing.T) {
+	for _, tc := range []struct {
+		dir, workspace string
+		want           bool
+	}{
+		{"/work/repo", "/work/repo", true},
+		{"/work/repo/sub/dir", "/work/repo", true},
+		{"/work/repo2", "/work/repo", false},
+		{"/work", "/work/repo", false},
+		{"/work/..repo", "/work", true},
+		{"/work/repo", "", false},
+	} {
+		if got := within(tc.dir, tc.workspace); got != tc.want {
+			t.Errorf("within(%q, %q) = %v, want %v", tc.dir, tc.workspace, got, tc.want)
+		}
+	}
+}
+
 // The claude plan: the host ~/.claude mounts that exist, the token secret, allowed hosts (OTEL, gateway),
 // the .claude.json seed (onboarding, trust, MCP servers) and the org settings copy
 func TestBuildPlanClaude(t *testing.T) {

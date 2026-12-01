@@ -53,6 +53,7 @@ func newRootCmd() *cobra.Command {
 	root.AddCommand(
 		newConfigCmd(),
 		newRunCmd(),
+		newExecCmd(),
 		newLsCmd(),
 		newStopCmd(),
 		newRmCmd(),
@@ -305,6 +306,57 @@ func setup(o runOptions, workspace string) (*config.Config, *sandbox.Sandbox, er
 	}
 
 	return cfg, sb, nil
+}
+
+func newExecCmd() *cobra.Command {
+	var name string
+	var dryRun bool
+	cmd := &cobra.Command{
+		Use:         "exec [flags] [-- COMMAND...]",
+		Annotations: needsMsb,
+		Short:       "Run a shell or a command in a running sandbox, such as claude's for the current directory",
+		Long: dedent(`
+			Run a command (default: the config's command, bash) in a running sandbox, with the terminal
+			attached: the one given with --name, or else the one for the current directory (whose workspace is
+			it or its deepest parent). In a subdirectory of the workspace, the command runs there.
+
+			A stopped sandbox is an error: start it with mbx run.
+		`),
+		Example: examples(
+			"mbx exec",
+			"mbx exec -- make test",
+			"mbx exec --name claude-repo",
+		),
+		// Only the command, after --, so a stray word isn't taken for one
+		Args: func(cmd *cobra.Command, args []string) error {
+			if dash := cmd.ArgsLenAtDash(); (dash < 0 && len(args) > 0) || dash > 0 {
+				return errors.New("the command goes after --: mbx exec -- COMMAND")
+			}
+			return nil
+		},
+		ValidArgsFunction: cobra.NoFileCompletions,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			wd, err := os.Getwd()
+			if err != nil {
+				return err
+			}
+			code, err := sandbox.Exec(name, wd, configFile, args, dryRun)
+			if err != nil {
+				return err
+			}
+			if code != 0 {
+				return exitCode(code)
+			}
+			return nil
+		},
+	}
+	fs := cmd.Flags()
+	fs.StringVar(&name, "name", "", "sandbox name (default: the current directory's)")
+	fs.BoolVar(&dryRun, "dry-run", false, "print the command it would run, without running it")
+	_ = cmd.RegisterFlagCompletionFunc("name", func(*cobra.Command, []string, string) ([]string, cobra.ShellCompDirective) {
+		return sandbox.Names(), cobra.ShellCompDirectiveNoFileComp
+	})
+	return cmd
 }
 
 // completeSandboxes completes the names of sandboxes not given yet.
