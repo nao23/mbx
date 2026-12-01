@@ -35,6 +35,7 @@ func newECR(cfg *config.Config) (*Feature, error) {
 	f := &Feature{
 		Name:   "docker.ecr",
 		Secret: ecrSecret(cfg),
+		Allow:  []string{e.Registry + ":tcp:443"},
 		Setup: &Setup{
 			"Log in to ECR ($ECR_TOKEN is a placeholder, swapped for the real value on send)",
 			"ECR_REGISTRY=" + shell.Quote(e.Registry) + "\n" + ecrScript,
@@ -42,7 +43,7 @@ func newECR(cfg *config.Config) (*Feature, error) {
 	}
 	// Image layer downloads are redirected to the region's S3 bucket
 	if region != "" {
-		f.Allow = []string{"prod-" + region + "-starport-layer-bucket.s3." + region + ".amazonaws.com"}
+		f.Allow = append(f.Allow, "prod-"+region+"-starport-layer-bucket.s3."+region+".amazonaws.com:tcp:443")
 	}
 	return f, nil
 }

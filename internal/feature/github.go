@@ -27,8 +27,12 @@ func newGitHub(cfg *config.Config) (*Feature, error) {
 	f := &Feature{
 		Name:   "github",
 		Secret: githubSecret(cfg),
-		Allow:  []string{"codeload.github.com", "*.githubusercontent.com", "ghcr.io"},
-		Setup:  &Setup{"Rewrite git's GitHub SSH URLs to HTTPS with $GH_TOKEN (a placeholder, swapped on send)", githubScript},
+		// HTTPS only: SSH (port 22) only with fast_ssh_keyscan, which allows it by IP
+		Allow: []string{
+			"github.com:tcp:443", "api.github.com:tcp:443", // the token's destinations
+			"codeload.github.com:tcp:443", "*.githubusercontent.com:tcp:443", "ghcr.io:tcp:443",
+		},
+		Setup: &Setup{"Rewrite git's GitHub SSH URLs to HTTPS with $GH_TOKEN (a placeholder, swapped on send)", githubScript},
 	}
 	if g.FastSSHKeyscan {
 		f.Allow = append(f.Allow, githubSSHRules()...)
@@ -100,7 +104,7 @@ func githubActionsStorage() []string {
 	var hosts []string
 	for _, h := range meta.Domains.Actions {
 		if strings.HasPrefix(h, "productionresultssa") {
-			hosts = append(hosts, h)
+			hosts = append(hosts, h+":tcp:443")
 		}
 	}
 	return hosts

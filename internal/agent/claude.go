@@ -35,11 +35,11 @@ const (
 
 type claude struct {
 	cfg       *config.Config
-	telemetry []string // OTEL endpoint hosts
+	telemetry []string // allow rules for the OTEL endpoints
 }
 
 func newClaude(cfg *config.Config) *claude {
-	return &claude{cfg: cfg, telemetry: telemetryHosts(cfg)}
+	return &claude{cfg: cfg, telemetry: telemetryRules(cfg)}
 }
 
 func claudeSecret(cfg *config.Config) *feature.Secret {
@@ -50,7 +50,7 @@ func (c *claude) Feature(workspace string, gateway *mcpgateway.Registration) fea
 	f := feature.Feature{
 		Name:    "claude",
 		Secret:  claudeSecret(c.cfg),
-		Allow:   append([]string{"platform.claude.com"}, c.telemetry...),
+		Allow:   append([]string{"api.anthropic.com:tcp:443", "platform.claude.com:tcp:443"}, c.telemetry...),
 		Flags:   c.flags(workspace),
 		Patches: c.patches(workspace, gateway),
 	}
@@ -310,14 +310,14 @@ func hostTrusts(host map[string]any, dir string) bool {
 
 var otelEndpointKey = regexp.MustCompile(`^OTEL_EXPORTER_OTLP.*ENDPOINT$`)
 
-// telemetryHosts returns the OTEL endpoint hosts in the env of the org's remote settings and, when it's
-// shared, the host's settings.json
-func telemetryHosts(cfg *config.Config) []string {
+// telemetryRules returns allow rules for the OTEL endpoints (host:tcp:port) in the env of the org's remote
+// settings and, when it's shared, the host's settings.json
+func telemetryRules(cfg *config.Config) []string {
 	files := []string{"remote-settings.json"}
 	if cfg.Claude.HostShare.Config {
 		files = append(files, "settings.json")
 	}
-	var hosts []string
+	var rules []string
 	for _, f := range files {
 		data, err := os.ReadFile(filepath.Join(config.HostClaudeDir(), f))
 		if err != nil {
@@ -334,12 +334,29 @@ func telemetryHosts(cfg *config.Config) []string {
 			if !ok || !otelEndpointKey.MatchString(k) {
 				continue
 			}
-			if u, err := url.Parse(s); err == nil && u.Hostname() != "" {
-				hosts = config.AppendUnique(hosts, u.Hostname())
+			if rule := endpointRule(s); rule != "" {
+				rules = config.AppendUnique(rules, rule)
 			}
 		}
 	}
-	return hosts
+	return rules
+}
+
+// endpointRule returns the allow rule for a URL's host and port (the scheme's default if none), or "" if it
+// has no host. A URL with neither a port nor a known scheme allows the host on any port
+func endpointRule(s string) string {
+	u, err := url.Parse(s)
+	if err != nil || u.Hostname() == "" {
+		return ""
+	}
+	port := u.Port()
+	if port == "" {
+		port = map[string]string{"https": "443", "http": "80"}[u.Scheme]
+	}
+	if port == "" {
+		return u.Hostname()
+	}
+	return u.Hostname() + ":tcp:" + port
 }
 
 func fileExists(p string) bool {

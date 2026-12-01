@@ -221,13 +221,39 @@ func TestBuildPlanShell(t *testing.T) {
 	}
 
 	allow := p.net["allow"].([]string)
-	for _, h := range []string{"pypi.org", "github.com", "api.github.com", "ghcr.io"} {
+	for _, h := range []string{"pypi.org", "github.com:tcp:443", "api.github.com:tcp:443", "ghcr.io:tcp:443"} {
 		if !slices.Contains(allow, h) {
 			t.Errorf("allow lacks %s: %v", h, allow)
 		}
 	}
 	if slices.Contains(allow, "api.anthropic.com") {
 		t.Errorf("shell allows claude's API: %v", allow)
+	}
+}
+
+// Each secret's destinations are in its feature's allow rules, as only those make them reachable
+func TestSecretHostsAllowed(t *testing.T) {
+	hostClaude(t, nil)
+	cfg := loadConfig(t, `
+		docker:
+		  ecr: {enabled: true, registry: 123456789012.dkr.ecr.ap-northeast-1.amazonaws.com}
+		github: {enabled: true}
+	`, "/work/repo")
+	cfg.Agent = "claude"
+	var secrets int
+	for _, f := range features(cfg, "/work/repo", "", nil) {
+		if f.Secret == nil {
+			continue
+		}
+		secrets++
+		for _, h := range f.Secret.Hosts {
+			if !slices.ContainsFunc(f.Allow, func(rule string) bool { return ruleDomain(rule) == h }) {
+				t.Errorf("%s: %s isn't in Allow: %v", f.Name, h, f.Allow)
+			}
+		}
+	}
+	if secrets != 3 {
+		t.Errorf("%d features with a secret, want 3 (claude, docker.ecr, github)", secrets)
 	}
 }
 
@@ -326,7 +352,7 @@ func TestBuildPlanClaude(t *testing.T) {
 	}
 
 	allow := p.net["allow"].([]string)
-	for _, h := range []string{"api.anthropic.com", "platform.claude.com", "otel.example.com"} {
+	for _, h := range []string{"api.anthropic.com:tcp:443", "platform.claude.com:tcp:443", "otel.example.com:tcp:4318"} {
 		if !slices.Contains(allow, h) {
 			t.Errorf("allow lacks %s: %v", h, allow)
 		}

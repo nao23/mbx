@@ -125,7 +125,10 @@ func TestDockerHostImages(t *testing.T) {
 	}
 }
 
-var githubHosts = []string{"codeload.github.com", "*.githubusercontent.com", "ghcr.io"}
+var githubHosts = []string{
+	"github.com:tcp:443", "api.github.com:tcp:443",
+	"codeload.github.com:tcp:443", "*.githubusercontent.com:tcp:443", "ghcr.io:tcp:443",
+}
 
 // github sends GH_TOKEN (from the host's GH_TOKEN) to github.com (git) and api.github.com (gh), and allows
 // only its fixed hosts without fast_ssh_keyscan or allow. An unknown allow group is an error
@@ -163,7 +166,7 @@ func TestGitHubMeta(t *testing.T) {
 		githubMeta = sync.OnceValue(fetchGitHubMeta)
 	}
 	ssh := []string{"192.30.252.0/22:tcp:22", "140.82.112.0/20:tcp:22"}
-	storage := []string{"productionresultssa0.blob.core.windows.net", "productionresultssa100.blob.core.windows.net"}
+	storage := []string{"productionresultssa0.blob.core.windows.net:tcp:443", "productionresultssa100.blob.core.windows.net:tcp:443"}
 
 	useMeta(meta.URL)
 	for yamlText, want := range map[string][]string{
@@ -187,7 +190,7 @@ func TestGitHubMeta(t *testing.T) {
 }
 
 // docker.ecr takes the token from the host's ECR_TOKEN unless secret_source says otherwise, allows the
-// region's S3 host, and is an error without docker, a registry, or a secret source
+// registry and the region's S3 host, and is an error without docker, a registry, or a secret source
 func TestECR(t *testing.T) {
 	cfg := loadConfig(t, `
 		docker:
@@ -202,7 +205,10 @@ func TestECR(t *testing.T) {
 		s.Source.Env != "ECR_TOKEN" {
 		t.Errorf("Secret = %+v", s)
 	}
-	if got := f.Allow; !slices.Equal(got, []string{"prod-ap-northeast-1-starport-layer-bucket.s3.ap-northeast-1.amazonaws.com"}) {
+	if got := f.Allow; !slices.Equal(got, []string{
+		"123456789012.dkr.ecr.ap-northeast-1.amazonaws.com:tcp:443",
+		"prod-ap-northeast-1-starport-layer-bucket.s3.ap-northeast-1.amazonaws.com:tcp:443",
+	}) {
 		t.Errorf("Allow = %v", got)
 	}
 
@@ -217,8 +223,8 @@ func TestECR(t *testing.T) {
 	if src := f.Secret.Source; src.Env != "ECR" {
 		t.Errorf("explicit secret_source not used: %+v", src)
 	}
-	if got := f.Allow; got != nil {
-		t.Errorf("Allow without a region = %v, want none", got)
+	if got := f.Allow; !slices.Equal(got, []string{"registry.example.com:tcp:443"}) {
+		t.Errorf("Allow without a region = %v, want the registry only", got)
 	}
 
 	for _, yamlText := range []string{

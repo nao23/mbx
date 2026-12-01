@@ -102,23 +102,20 @@ func buildPlan(cfg *config.Config, workspace, repo, name string, gateway *mcpgat
 		flags = append(flags, f.Flags...)
 	}
 
-	var hosts []allowHost
-	var ipRules []string
+	var domains, ipRules, intercept []string
 	for _, f := range features {
 		if s := f.Secret; s != nil {
-			for _, h := range s.Hosts {
-				hosts = append(hosts, allowHost{name: h, intercept: true})
-			}
+			intercept = append(intercept, s.Hosts...)
 		}
-		for _, h := range f.Allow {
-			if isIPRule(h) {
-				ipRules = append(ipRules, h)
+		for _, rule := range f.Allow {
+			if isIPRule(rule) {
+				ipRules = append(ipRules, rule)
 			} else {
-				hosts = append(hosts, allowHost{name: h})
+				domains = append(domains, rule)
 			}
 		}
 	}
-	return plan{conf: conf, net: buildNetwork(cfg, hosts, ipRules), flags: flags, ipRules: ipRules}
+	return plan{conf: conf, net: buildNetwork(cfg, domains, ipRules, intercept), flags: flags, ipRules: ipRules}
 }
 
 // isIPRule reports whether an allow rule is by IP (e.g. 140.82.112.0/20:tcp:22), not by domain

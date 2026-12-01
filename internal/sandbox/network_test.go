@@ -23,16 +23,22 @@ func TestBuildNetwork(t *testing.T) {
 		},
 		NetworkExtras: config.NetworkExtras{TLSIntercept: []string{"pypi.org"}},
 	}
-	net := buildNetwork(cfg, []allowHost{
-		{name: "api.anthropic.com", intercept: true},
-		{name: "platform.claude.com"},
-		{name: "api.example.com"}, // already added as a secret destination
-		{name: "host:tcp:41837"},
-	}, []string{"140.82.112.0/20:tcp:22"})
+	net := buildNetwork(cfg,
+		[]string{
+			"api.anthropic.com",
+			"platform.claude.com",
+			"api.example.com", // already added as a secret destination
+			"api.github.com:tcp:443",
+			"codeload.github.com:tcp:443",
+		},
+		[]string{"140.82.112.0/20:tcp:22"},
+		[]string{"api.anthropic.com", "api.github.com"},
+	)
 
-	// IP rules first, then the user's, the secret destinations, and hosts
+	// IP rules first, then the user's, the config's secret destinations, and the features' rules as given
 	if got, want := net["allow"], []string{"140.82.112.0/20:tcp:22", "pypi.org", "github.com:tcp:443", "10.0.0.0/8",
-		"api.example.com", "api.anthropic.com", "platform.claude.com", "host:tcp:41837"}; !slices.Equal(got.([]string), want) {
+		"api.example.com", "api.anthropic.com", "platform.claude.com", "api.github.com:tcp:443",
+		"codeload.github.com:tcp:443"}; !slices.Equal(got.([]string), want) {
 		t.Errorf("allow = %v, want %v", got, want)
 	}
 	if net["policy"] != "none" {
@@ -42,8 +48,9 @@ func TestBuildNetwork(t *testing.T) {
 	if tls["enabled"] != true {
 		t.Errorf("tls.enabled = %v, want true", tls["enabled"])
 	}
-	// Only domains that aren't intercepted: not secret destinations, tls_intercept, or rules with a port/CIDR
-	if got, want := tls["bypass"], []string{"preset.example.com", "platform.claude.com"}; !slices.Equal(got.([]string), want) {
+	// Only domains that aren't intercepted (secret destinations, tls_intercept), and not rules by IP. A rule with
+	// ports gives its bare domain
+	if got, want := tls["bypass"], []string{"preset.example.com", "github.com", "platform.claude.com", "codeload.github.com"}; !slices.Equal(got.([]string), want) {
 		t.Errorf("tls.bypass = %v, want %v", got, want)
 	}
 
@@ -59,7 +66,7 @@ func TestBuildNetworkKeepsTLSEnabled(t *testing.T) {
 	cfg := &config.Config{Microsandbox: map[string]any{
 		"network": map[string]any{"tls": map[string]any{"enabled": false}},
 	}}
-	if got := buildNetwork(cfg, nil, nil)["tls"].(map[string]any)["enabled"]; got != false {
+	if got := buildNetwork(cfg, nil, nil, nil)["tls"].(map[string]any)["enabled"]; got != false {
 		t.Errorf("tls.enabled = %v, want the user's false kept", got)
 	}
 }

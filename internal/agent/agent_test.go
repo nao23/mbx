@@ -176,8 +176,9 @@ func TestHostTrusts(t *testing.T) {
 	}
 }
 
-// OTEL endpoint hosts come from the org's remote settings, and from settings.json only when it's shared
-func TestTelemetryHosts(t *testing.T) {
+// OTEL endpoints come from the org's remote settings, and from settings.json only when it's shared. Each is
+// allowed on its URL's port, or the scheme's default
+func TestTelemetryRules(t *testing.T) {
 	cfg := loadConfig(t, "claude: {host_share: {config: true}}\n")
 	home, _ := os.UserHomeDir()
 	dir := filepath.Join(home, ".claude")
@@ -192,16 +193,30 @@ func TestTelemetryHosts(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	got := telemetryHosts(cfg)
+	got := telemetryRules(cfg)
 	slices.Sort(got)
-	if want := []string{"logs.example.com", "otel.example.com"}; !slices.Equal(got, want) {
-		t.Errorf("telemetryHosts = %v, want %v", got, want)
+	if want := []string{"logs.example.com:tcp:443", "otel.example.com:tcp:4318"}; !slices.Equal(got, want) {
+		t.Errorf("telemetryRules = %v, want %v", got, want)
 	}
 
 	// settings.json counts only when it's shared
 	cfg.Claude.HostShare.Config = false
-	if got := telemetryHosts(cfg); !slices.Equal(got, []string{"otel.example.com"}) {
-		t.Errorf("telemetryHosts without sharing settings.json = %v", got)
+	if got := telemetryRules(cfg); !slices.Equal(got, []string{"otel.example.com:tcp:4318"}) {
+		t.Errorf("telemetryRules without sharing settings.json = %v", got)
+	}
+}
+
+func TestEndpointRule(t *testing.T) {
+	for s, want := range map[string]string{
+		"https://otel.example.com:4318": "otel.example.com:tcp:4318",
+		"https://otel.example.com/v1":   "otel.example.com:tcp:443",
+		"http://otel.example.com":       "otel.example.com:tcp:80",
+		"grpc://otel.example.com":       "otel.example.com", // unknown scheme, no port: any port
+		"not a url":                     "",
+	} {
+		if got := endpointRule(s); got != want {
+			t.Errorf("endpointRule(%q) = %q, want %q", s, got, want)
+		}
 	}
 }
 

@@ -83,12 +83,12 @@ git:
   host_ignore: true  # the global ignore file (core.excludesfile, else ~/.config/git/ignore)
 
 # GH_TOKEN for github.com and api.github.com (git and gh), and git in the VM uses HTTPS with it for GitHub's SSH URLs.
-# Also allows codeload.github.com, *.githubusercontent.com and ghcr.io
+# Also allows codeload.github.com, *.githubusercontent.com and ghcr.io. All on port 443 only
 github:
   enabled: false
   secret_source: {env: GH_TOKEN}    # the host's environment variable of the same name
-  # Allow port 22 by GitHub's IP ranges (from api.github.com/meta) so SSH such as ssh-keyscan connects
-  # without microsandbox's 5s wait on domain rules
+  # Allow port 22 by GitHub's IP ranges (from api.github.com/meta), for SSH such as ssh-keyscan. By IP, it also
+  # connects without microsandbox's 5s wait on domain rules
   fast_ssh_keyscan: false
   # More GitHub hosts to allow, by group:
   # - actions_storage: Actions artifact and log storage (from api.github.com/meta), for gh run download and
