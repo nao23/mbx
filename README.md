@@ -201,6 +201,10 @@ uv:
 network_extras:
   tls_intercept: []             # domains to intercept TLS for (secret destinations are added automatically)
 
+integrations:                   # tools on the host that connect to sandboxes (see How it works)
+  ssh: {enabled: false}         # ssh -F ~/.local/state/mbx/ssh/config <sandbox>
+  herdr-app: {enabled: false}   # add sandboxes to the Herdr app as hc machines (turns on ssh)
+
 secret_sources:                 # where the values of secrets in microsandbox_config.secrets come from
   MY_TOKEN: {keyring: my-token}      # one of keyring / command / env
 ```

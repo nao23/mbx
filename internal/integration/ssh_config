@@ -1,0 +1,14 @@
+# mbx's ssh config for its sandboxes (ssh -F <this file> <sandbox>), rewritten by mbx
+Host *
+  User root
+  # %h is the sandbox named on ssh's command line
+  ProxyCommand msb ssh serve --stdio %h
+  # mbx's own key, not the keys in ~/.ssh or the ssh agent
+  IdentityFile {{.Key}}
+  IdentitiesOnly yes
+  # The host key is kept on first connect, and checked after
+  UserKnownHostsFile {{.KnownHosts}}
+  StrictHostKeyChecking accept-new
+  # Fail instead of asking, as hc --via needs
+  BatchMode yes
+  LogLevel ERROR

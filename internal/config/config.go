@@ -36,7 +36,15 @@ type Config struct {
 		VMVenv bool `yaml:"vm_venv"`
 	} `yaml:"uv"`
 	NetworkExtras NetworkExtras `yaml:"network_extras"`
-	MCPGateway    struct {
+	Integrations  struct {
+		SSH struct {
+			Enabled bool `yaml:"enabled"`
+		} `yaml:"ssh"`
+		HerdrApp struct {
+			Enabled bool `yaml:"enabled"`
+		} `yaml:"herdr-app"`
+	} `yaml:"integrations"`
+	MCPGateway struct {
 		Port    int                  `yaml:"port"`
 		Servers map[string]MCPServer `yaml:"servers"`
 	} `yaml:"mcp_gateway"`

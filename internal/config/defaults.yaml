@@ -103,6 +103,19 @@ uv:
 network_extras:
   tls_intercept: []
 
+# Tools on the host that connect to sandboxes.
+# They work on the host, so turning one on applies to an existing sandbox from its next start
+integrations:
+  # ssh to sandboxes: ssh -F ~/.local/state/mbx/ssh/config <sandbox>
+  # The key is mbx's own (in ~/.local/state/mbx/ssh), authorized for microsandbox's ssh, which covers all sandboxes
+  ssh:
+    enabled: false
+  # Add sandboxes to the Herdr app (not the TUI herdr) as hc machines. Turns on ssh, which they're reached over.
+  # The app shows their terminals, and hc in the VM starts terminals that stay in the VM.
+  # The machine is removed with the sandbox
+  herdr-app:
+    enabled: false
+
 # The MCP gateway on the host (mbx mcp-gw), which forwards the VM's MCP requests with tokens that stay
 # on the host. It listens on a unix socket per sandbox, not on the network
 mcp_gateway:

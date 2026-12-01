@@ -106,3 +106,24 @@ Run `mbx mcp-gw restart` after changing a connector's tool permissions on claude
 ### stdio servers
 
 Only remote (HTTP) servers go through the gateway. A stdio server in a repository's `.mcp.json` is started by claude in the VM itself, so it runs if the image has its runtime and the network allows what it needs.
+
+## Integrations
+
+`integrations` connects tools on the host to sandboxes. Unlike features, which set up what's in the VM, they work on the host, so turning one on applies to an existing sandbox from its next start.
+
+### ssh
+
+`integrations.ssh` lets `ssh -F ~/.local/state/mbx/ssh/config <sandbox>` reach a sandbox, for tools that work over ssh.
+
+- The ssh config reaches any sandbox through `msb ssh serve --stdio <sandbox>`, which serves ssh on the host and runs the session in the VM. `msb exec` doesn't do here: without a terminal on both ends, it holds back output until the command exits
+- The key is mbx's own (`~/.local/state/mbx/ssh/id_ed25519`), not from `~/.ssh`, and outside the directories mounted in VMs. `msb ssh authorize` adds it to `~/.microsandbox/ssh/authorized_keys`, which covers all sandboxes. That gives nothing `msb exec` doesn't already, as `msb ssh serve` runs on the host, as long as no `msb ssh serve --port` listens where a VM can reach it
+- The sandbox's host key is kept in `~/.local/state/mbx/ssh/known_hosts` on first connect
+
+### Herdr app
+
+`integrations.herdr-app` (which turns on ssh) adds each sandbox to the Herdr app (not the TUI herdr) as an hc machine of the same name, reached over ssh (`hc machine add --via 'ssh -F … <sandbox>' --install`), after the sandbox starts.
+
+- hc is installed in the VM on the first start, and runs its own herdr-core there. That core starts terminals in the VM only, so hc used from inside the sandbox (by an agent, say) opens terminals that stay in the sandbox; with the `herdr.space` label, they show in the app as tabs of a space on that machine
+- From the host, `hc run --on <sandbox> …` and `herdr-app do space.new --machine <sandbox>` start terminals in the VM
+- The machine isn't added with `--temp`, as the app leaves such machines out. `mbx rm` (and `--rm`) removes it, if it's the one mbx added
+- Splitting panes and other changes to the app's window go through the host's `herdr-app`, which the VM can't reach

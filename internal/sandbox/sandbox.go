@@ -18,6 +18,7 @@ import (
 	"github.com/nao23/mbx/internal/agent"
 	"github.com/nao23/mbx/internal/config"
 	"github.com/nao23/mbx/internal/feature"
+	"github.com/nao23/mbx/internal/integration"
 	"github.com/nao23/mbx/internal/mcpgateway"
 	"github.com/nao23/mbx/internal/msb"
 	"github.com/nao23/mbx/internal/ui"
@@ -82,6 +83,12 @@ func (s *Sandbox) Run(args []string) (int, error) {
 	if _, err := resolveSecrets(r, cfg, features(cfg, s.workspace, s.repo, nil), func(string) bool { return true }); err != nil {
 		return 0, err
 	}
+	integrations := integration.Enabled(cfg)
+	for _, in := range integrations {
+		if err := in.Prepare(r); err != nil {
+			return 0, fmt.Errorf("integrations.%s: %w", in.Name, err)
+		}
+	}
 
 	// joined is a run that joins a running sandbox (e.g. a shell joined with --name claude-<dir>). It leaves
 	// the sandbox running on exit, so as not to pull it out from under the run that started it
@@ -142,6 +149,14 @@ func (s *Sandbox) Run(args []string) (int, error) {
 		return 0, err
 	}
 	defer stopTasks()
+	for _, in := range integrations {
+		if in.Started == nil {
+			continue
+		}
+		if err := in.Started(r, name); err != nil {
+			return 0, fmt.Errorf("integrations.%s: %w", in.Name, err)
+		}
+	}
 
 	err = s.start(args)
 	var exitErr *exec.ExitError
@@ -317,6 +332,7 @@ func remove(r *msb.Runner, name string) {
 	r.Step(msb.OnHost, "Remove the sandbox", "The Docker disk goes with it; session history shared with the host is kept")
 	_ = r.Task(ui.Err.Bold(name), "rm", "-f", "--quiet", name)
 	r.RemoveFile(mcpgateway.SandboxFile(name))
+	integration.Removed(r, name)
 }
 
 // validate checks what buildPlan relies on.
