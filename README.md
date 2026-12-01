@@ -91,16 +91,14 @@ An image named in `microsandbox_config.image` that mbx didn't build is pulled by
 ## Usage
 
 ```sh
-mbx run claude                   # start claude
-mbx run claude -- -p "..."       # pass arguments to claude
-mbx run shell                    # start a shell (bash by default)
-mbx run shell -- make test       # start any command
-mbx exec                         # a shell in this directory's sandbox (e.g. the one claude runs in)
-mbx exec -- make test            # any command in it
-mbx run claude --rm              # remove the sandbox on exit (by default, it's stopped and kept)
-mbx run claude --clone           # work in a clone of the repository in the VM (the host's is mounted read-only)
-mbx run claude --dry-run         # only show the steps (runs nothing, fetches no secrets)
-mbx run claude --show-config     # only show the config used (which file, and why), with the options applied
+mbx run claude                       # start claude
+mbx run claude -- -p "..."           # pass arguments to claude
+mbx exec                             # a shell in this directory's sandbox (e.g. the one claude runs in)
+mbx exec -- make test                # any command in it
+mbx run claude --rm                  # remove the sandbox on exit (by default, it's stopped and kept)
+mbx run claude --clone               # work in a clone of the repository in the VM (the host's is mounted read-only)
+mbx run claude --dry-run             # only show the steps (runs nothing, fetches no secrets)
+mbx run claude --show-config         # only show the config used (which file, and why), with the options applied
 mbx run claude --config ~/work.yaml  # use this config file (any command takes --config)
 ```
 
