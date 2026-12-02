@@ -28,7 +28,7 @@ A secret's destination is added to the allowlist and to the TLS interception tar
 - `github.allow` adds groups of GitHub hosts, both from GitHub's public `api.github.com/meta`
   - `ssh` allows port 22 to GitHub's git IP ranges as IP rules placed before the domains. GitHub's domains are allowed on port 443 only, so SSH to GitHub (`ssh-keyscan` during builds, etc.) needs it. By IP, it also connects without microsandbox's wait on domain rules
   - `actions_storage` allows the Actions artifact and log storage hosts (`productionresultssa*.blob.core.windows.net`, for `gh run download` and `gh run view --log`). They're Azure Blob Storage accounts, so mbx allows only GitHub's, not `*.blob.core.windows.net`
-- git in the VM rewrites `git@github.com:` / `ssh://git@github.com/` to HTTPS, so it uses the token instead of SSH. The token goes by a credential helper rather than in the URLs: in a URL, the placeholder would show in `git remote -v` or a fetch's error, and from there reach the agent's API requests, which msb blocks as a leak
+- git in the VM rewrites `git@github.com:` / `ssh://git@github.com/` to HTTPS, so it uses the token instead of SSH. The token goes by a credential helper rather than in the URLs: in a URL, the placeholder would show in `git remote -v` or a fetch's error, and from there reach the agent's API requests, which msb blocks as a leak. The helper reads `$GH_TOKEN`
 
 ## Clone mode
 
@@ -128,7 +128,8 @@ Only remote (HTTP) servers go through the gateway. A stdio server in a repositor
 
 - hc is installed in the VM on the first start (and linked into `/usr/local/bin`), and runs its own herdr-core there. That core starts terminals in the VM only, so hc used from inside the sandbox (by an agent, say) opens terminals that stay in the sandbox; with the `herdr.space` label, they show in the app as tabs of a space on that machine. claude is told this in its sandbox prompt
 - From the host, `hc run --on <sandbox> …` and `herdr-app do space.new --machine <sandbox>` start terminals in the VM
-- New terminals in the VM (the app's new tabs and splits there) get bash when the image has it, set in hc's config in the VM (`~/.config/herdr-core/config.toml`). Without it, hc's shell is sh, as msb's sessions don't set `$SHELL`. It isn't a login shell, as `/etc/profile` resets `PATH`
+- Terminals hc starts in the VM get the environment of its herdr-core (started over ssh), not the sandbox's (`msb exec`'s: the config's `env`, the agent's, the CA variables, the tokens' placeholders). So on each start, mbx writes the sandbox's to `/etc/profile.d/mbx-sandbox-env.sh`, for login shells, and starts the agent with it (`hc run … -- env K=V … claude …`). Commands hc starts directly (not in a shell) don't get it
+- New terminals in the VM (the app's new tabs and splits there) get bash as a login shell (`bash -l`) when the image has it, set in hc's config in the VM (`~/.config/herdr-core/config.toml`), so they read that file. `/etc/profile` resets `PATH`, and the file sets it back. Without bash, hc's shell is sh, as msb's sessions don't set `$SHELL`
 - The machine isn't added with `--temp`, as the app leaves such machines out. Instead, mbx removes it (if it's the one mbx added) when the sandbox stops, on `mbx run`'s exit or with `mbx stop`, as hc can't reach it then. The app drops its spaces with it. The next start adds it again
 - A machine left from a sandbox stopped without mbx is kept; on start, mbx waits for hc to reach it again
 - Splitting panes and other changes to the app's window go through the host's `herdr-app`, which the VM can't reach

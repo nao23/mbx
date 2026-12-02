@@ -96,6 +96,20 @@ func TestParseEnv(t *testing.T) {
 	}
 }
 
+// Login shells get the sandbox's env exported, values quoted
+func TestEnvProfile(t *testing.T) {
+	got := envProfile([]string{"PATH=/usr/bin:/bin", "GH_TOKEN=$MSB_GH_TOKEN", "A=it's"})
+	for _, want := range []string{
+		"export PATH=/usr/bin:/bin\n",
+		"export GH_TOKEN='$MSB_GH_TOKEN'\n",
+		`export A='it'\''s'` + "\n",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("envProfile lacks %q:\n%s", want, got)
+		}
+	}
+}
+
 // The ssh config reaches any running sandbox through msb ssh serve,
 // with mbx's own key and known_hosts (both in its state dir).
 // The command line names the config and the sandbox, quoted

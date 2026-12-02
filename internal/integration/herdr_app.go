@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/nao23/mbx/internal/msb"
+	"github.com/nao23/mbx/internal/shell"
 	"github.com/nao23/mbx/internal/ui"
 )
 
@@ -85,11 +86,43 @@ func prepareVMForHC(r *msb.Runner, name string) error {
 	if err := r.Task("hc's state in the VM, from the last start", "exec", name, "--", "sh", "-c", fresh); err != nil {
 		return err
 	}
+	// Terminals hc starts get herdr-core's env, which has none of the sandbox's, so it's written for login shells
+	env := []string{"<the sandbox's env>"}
+	if !r.DryRun {
+		var err error
+		if env, err = sandboxEnv(name); err != nil {
+			return err
+		}
+	}
+	write := "printf '%s' " + shell.Quote(envProfile(env)) + " >" + envFile
+	if err := r.Task("The sandbox's env for shells in the VM", "exec", name, "--", "sh", "-c", write); err != nil {
+		return err
+	}
 	// New terminals in the VM (the app's new tabs and splits) get hc's shell, sh without $SHELL, which
-	// msb's sessions don't set. bash, when there's one, isn't a login shell, as /etc/profile resets PATH
+	// msb's sessions don't set. bash, when there's one, is a login shell, so it reads envFile (after
+	// /etc/profile resets PATH, which envFile sets back)
 	bash := `[ -x /bin/bash ] || exit 0; mkdir -p "$HOME/.config/herdr-core" && ` +
-		`echo 'shell = ["/bin/bash"]' >"$HOME/.config/herdr-core/config.toml"`
+		`echo 'shell = ["/bin/bash", "-l"]' >"$HOME/.config/herdr-core/config.toml"`
 	return r.Task("bash for new terminals in the VM", "exec", name, "--", "sh", "-c", bash)
+}
+
+// envFile is where login shells in the VM get the sandbox's env from
+const envFile = "/etc/profile.d/mbx-sandbox-env.sh"
+
+// envProfileHeader heads envFile
+const envProfileHeader = `# mbx: the sandbox's env (what msb exec gives commands), for terminals hc starts.
+# Its tokens are placeholders, which msb blocks in requests to other hosts: don't print this file
+`
+
+// envProfile returns envFile's contents: env (NAME=value) exported
+func envProfile(env []string) string {
+	var b strings.Builder
+	b.WriteString(envProfileHeader)
+	for _, kv := range env {
+		name, value, _ := strings.Cut(kv, "=")
+		b.WriteString("export " + name + "=" + shell.Quote(value) + "\n")
+	}
+	return b.String()
 }
 
 // reconnect waits for hc to reach the machine. hc can't reach a stopped sandbox, and takes a few seconds to
