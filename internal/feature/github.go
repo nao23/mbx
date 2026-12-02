@@ -32,7 +32,7 @@ func newGitHub(cfg *config.Config) (*Feature, error) {
 			"github.com:tcp:443", "api.github.com:tcp:443", // the token's destinations
 			"codeload.github.com:tcp:443", "*.githubusercontent.com:tcp:443", "ghcr.io:tcp:443",
 		},
-		Setup: &Setup{"Rewrite git's GitHub SSH URLs to HTTPS with $GH_TOKEN (a placeholder, swapped on send)", githubScript},
+		Setup: &Setup{"Rewrite git's GitHub SSH URLs to HTTPS, authenticated with $GH_TOKEN (a placeholder, swapped on send)", githubScript},
 	}
 	for _, group := range g.Allow {
 		switch group {
