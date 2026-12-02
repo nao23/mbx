@@ -158,6 +158,10 @@ func (s *Sandbox) Run(args []string) (int, error) {
 		}
 	}
 
+	if run := integration.AgentRunner(integrations); run != nil {
+		command, _ := s.ag.Command(r, args)
+		return run(r, name, s.workspace, command)
+	}
 	err = s.start(args)
 	var exitErr *exec.ExitError
 	if errors.As(err, &exitErr) {
@@ -313,7 +317,14 @@ func Names() []string {
 }
 
 func Stop(names ...string) error {
-	return (&msb.Runner{}).Run(append([]string{"stop"}, names...)...)
+	r := &msb.Runner{}
+	if err := r.Run(append([]string{"stop"}, names...)...); err != nil {
+		return err
+	}
+	for _, name := range names {
+		integration.Stopped(r, name)
+	}
+	return nil
 }
 
 func Remove(names ...string) {
@@ -326,6 +337,7 @@ func Remove(names ...string) {
 func stop(r *msb.Runner, name string) {
 	r.Step(msb.OnHost, "Stop the sandbox", "It's kept: mbx run starts it again, and mbx rm removes it")
 	_ = r.Task(ui.Err.Bold(name), "stop", "--quiet", name)
+	integration.Stopped(r, name)
 }
 
 func remove(r *msb.Runner, name string) {

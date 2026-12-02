@@ -3,6 +3,7 @@ package integration
 import (
 	_ "embed"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"text/template"
@@ -28,10 +29,11 @@ func sshDir() string {
 // SSHConfig is the ssh config for sandboxes: ssh -F <it> <sandbox>
 func SSHConfig() string { return filepath.Join(sshDir(), "config") }
 
-// SSHCommand is the command line that reaches the sandbox over ssh.
+// SSHCommand is the command line that reaches the sandbox over ssh, with ssh's options.
 // Like ssh, it takes a command to run there as its last argument.
-func SSHCommand(name string) string {
-	return "ssh -F " + shell.Quote(SSHConfig()) + " " + shell.Quote(name)
+func SSHCommand(name string, options ...string) string {
+	args := append(append([]string{"ssh"}, options...), "-F", SSHConfig(), name)
+	return shell.Join(args)
 }
 
 // sshKey is mbx's own key for sandboxes (and sshKey()+".pub")
@@ -45,9 +47,26 @@ func sshConfigText() string {
 	var b strings.Builder
 	template.Must(template.New("ssh_config").Parse(sshConfigTemplate)).Execute(&b, map[string]string{
 		"Key":        sshKey(),
-		"KnownHosts": filepath.Join(sshDir(), "known_hosts"),
+		"KnownHosts": knownHosts(),
 	})
 	return b.String()
+}
+
+func knownHosts() string { return filepath.Join(sshDir(), "known_hosts") }
+
+// forgetHostKey drops the sandbox's host key from known_hosts.
+// Each sandbox has its own, so one made again under the same name would fail the check.
+// ssh keeps it under the lowercased name.
+func forgetHostKey(r *msb.Runner, name string) {
+	if _, err := os.Stat(knownHosts()); err != nil {
+		return
+	}
+	host := strings.ToLower(name)
+	_ = r.Do(func() error {
+		err := exec.Command("ssh-keygen", "-R", host, "-f", knownHosts()).Run()
+		os.Remove(knownHosts() + ".old")
+		return err
+	}, "ssh-keygen", "-R", host, "-f", knownHosts())
 }
 
 // authorizedKeys is where msb ssh authorize adds keys

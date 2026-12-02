@@ -112,7 +112,10 @@ integrations:
     enabled: false
   # Add sandboxes to the Herdr app (not the TUI herdr) as hc machines. Turns on ssh, which they're reached over.
   # The app shows their terminals, and hc in the VM starts terminals that stay in the VM.
-  # The machine is removed with the sandbox
+  # The machine (and its space in the app) is removed when the sandbox stops, and added again on the next start
+  # mbx run starts the agent in a tab of the sandbox's space in the app, not in its own terminal, so the
+  # agent can add tabs to the space with hc. Started in the app, its own pane is put away until the agent exits.
+  # Then it's back, as a tab, and mbx run stops the sandbox as usual
   herdr-app:
     enabled: false
 

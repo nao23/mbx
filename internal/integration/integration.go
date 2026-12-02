@@ -19,6 +19,23 @@ type Integration struct {
 	Name    string                                 // the key under integrations in the config
 	Prepare func(r *msb.Runner) error              // on the host, before the sandbox starts
 	Started func(r *msb.Runner, name string) error // once the sandbox is running and set up
+	// RunAgent runs the agent's command in the sandbox somewhere other than mbx run's terminal, and waits for
+	// it to exit. nil leaves it in the terminal
+	RunAgent RunAgentFunc
+}
+
+// RunAgentFunc runs command in the sandbox, in workdir, and returns its exit code
+type RunAgentFunc func(r *msb.Runner, name, workdir string, command []string) (int, error)
+
+// AgentRunner returns how the enabled integrations run the agent, or nil for mbx run's terminal.
+// The first one that sets it wins.
+func AgentRunner(integrations []Integration) RunAgentFunc {
+	for _, in := range integrations {
+		if in.RunAgent != nil {
+			return in.RunAgent
+		}
+	}
+	return nil
 }
 
 // Enabled returns the enabled integrations in order.
@@ -30,14 +47,25 @@ func Enabled(cfg *config.Config) []Integration {
 		out = append(out, Integration{Name: "ssh", Prepare: prepareSSH})
 	}
 	if in.HerdrApp.Enabled {
-		out = append(out, Integration{Name: "herdr-app", Prepare: prepareHerdrApp, Started: startedHerdrApp})
+		out = append(out, Integration{
+			Name:     "herdr-app",
+			Prepare:  prepareHerdrApp,
+			Started:  startedHerdrApp,
+			RunAgent: runInSpace,
+		})
 	}
 	return out
 }
 
+// Stopped cleans up after a stopped sandbox, whatever the config says now (it may have changed since)
+func Stopped(r *msb.Runner, name string) {
+	dropHerdrMachine(r, name)
+}
+
 // Removed cleans up after a removed sandbox, whatever the config says now (it may have changed since)
 func Removed(r *msb.Runner, name string) {
-	removedHerdrApp(r, name)
+	Stopped(r, name)
+	forgetHostKey(r, name)
 }
 
 // task runs a command on the host as a progress item. Its output is shown only when it fails.

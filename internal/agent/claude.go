@@ -16,6 +16,7 @@ import (
 
 	"github.com/nao23/mbx/internal/config"
 	"github.com/nao23/mbx/internal/feature"
+	"github.com/nao23/mbx/internal/integration"
 	"github.com/nao23/mbx/internal/mcpgateway"
 	"github.com/nao23/mbx/internal/msb"
 	"github.com/nao23/mbx/internal/shell"
@@ -275,6 +276,9 @@ func (c *claude) Command(r *msb.Runner, args []string) ([]string, string) {
 		if f.Prompt != "" {
 			prompt += f.Prompt + "\n"
 		}
+	}
+	if c.cfg.Integrations.HerdrApp.Enabled {
+		prompt += integration.Prompt + "\n"
 	}
 	if p := c.cfg.Resolve(c.cfg.Claude.ExtraSystemPrompt); p != "" {
 		extra, err := os.ReadFile(p)

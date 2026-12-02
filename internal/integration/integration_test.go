@@ -3,6 +3,7 @@ package integration
 import (
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -44,7 +45,48 @@ func TestEnabled(t *testing.T) {
 	}
 }
 
-// The ssh config reaches any sandbox through msb ssh serve,
+// Only herdr-app runs the agent elsewhere than mbx run's terminal
+func TestAgentRunner(t *testing.T) {
+	for yamlText, want := range map[string]bool{
+		"version: 1\n":                                 false,
+		"integrations: {ssh: {enabled: true}}\n":       false,
+		"integrations: {herdr-app: {enabled: true}}\n": true,
+	} {
+		testutil.WriteConfig(t, yamlText)
+		cfg, err := config.Load(t.TempDir(), "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := AgentRunner(Enabled(cfg)) != nil; got != want {
+			t.Errorf("%s: AgentRunner set = %v, want %v", yamlText, got, want)
+		}
+	}
+}
+
+// A machine name is vm- and a hash of the sandbox name: the same for the same sandbox, one hc takes, and apart
+// for sandboxes named alike
+func TestMachineName(t *testing.T) {
+	if a, b := machineName("claude-myrepo"), machineName("claude-myrepo"); a != b {
+		t.Errorf("machineName differs for the same sandbox: %q, %q", a, b)
+	}
+	valid := regexp.MustCompile(`^vm-[0-9a-f]{8}$`)
+	seen := map[string]string{}
+	for _, sandbox := range []string{
+		"claude-myrepo", "claude-manager-api-spyderCore", "claude-manager-api-spydercore", "t7", "claude-my repo",
+		"claude-a-very-long-directory-name-that-goes-on-and-on",
+	} {
+		got := machineName(sandbox)
+		if !valid.MatchString(got) {
+			t.Errorf("machineName(%q) = %q, want vm-<8 hex digits>", sandbox, got)
+		}
+		if other, ok := seen[got]; ok {
+			t.Errorf("machineName(%q) = machineName(%q) = %q", sandbox, other, got)
+		}
+		seen[got] = sandbox
+	}
+}
+
+// The ssh config reaches any running sandbox through msb ssh serve,
 // with mbx's own key and known_hosts (both in its state dir).
 // The command line names the config and the sandbox, quoted
 func TestSSHConfig(t *testing.T) {
@@ -53,7 +95,7 @@ func TestSSHConfig(t *testing.T) {
 	dir := filepath.Join(home, ".local", "state", "mbx", "ssh")
 	text := sshConfigText()
 	for _, want := range []string{
-		"ProxyCommand msb ssh serve --stdio %h\n",
+		"&& exec msb ssh serve --stdio \"$1\"' sh %n\n",
 		"IdentityFile " + filepath.Join(dir, "id_ed25519") + "\n",
 		"IdentitiesOnly yes\n",
 		"UserKnownHostsFile " + filepath.Join(dir, "known_hosts") + "\n",
@@ -65,5 +107,9 @@ func TestSSHConfig(t *testing.T) {
 	}
 	if got, want := SSHCommand("claude-my repo"), "ssh -F "+filepath.Join(dir, "config")+" 'claude-my repo'"; got != want {
 		t.Errorf("SSHCommand = %q, want %q", got, want)
+	}
+	// hc's line to the machine fails instead of asking
+	if got, want := hcVia("claude-x"), "ssh -o BatchMode=yes -F "+filepath.Join(dir, "config")+" claude-x"; got != want {
+		t.Errorf("hcVia = %q, want %q", got, want)
 	}
 }

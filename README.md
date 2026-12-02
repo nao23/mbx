@@ -203,7 +203,7 @@ network_extras:
 
 integrations:                   # tools on the host that connect to sandboxes (see How it works)
   ssh: {enabled: false}         # ssh -F ~/.local/state/mbx/ssh/config <sandbox>
-  herdr-app: {enabled: false}   # add sandboxes to the Herdr app as hc machines (turns on ssh)
+  herdr-app: {enabled: false}   # run the agent in the sandbox's space in the Herdr app (turns on ssh)
 
 secret_sources:                 # where the values of secrets in microsandbox_config.secrets come from
   MY_TOKEN: {keyring: my-token}      # one of keyring / command / env
@@ -288,6 +288,21 @@ mcp_gateway:
 - **`claude_ai_connectors`**: use the host claude's claude.ai login. When it expires, use the host's claude once
 
 `mbx mcp` shows the logins and their expiry. See [docs/how-it-works.md](docs/how-it-works.md#mcp-gateway) for how the gateway works, server definitions and logins.
+
+## Integrations
+
+Integrations connect tools on the host to sandboxes. They're off by default, and work on the host, so turning one on applies to an existing sandbox from its next start.
+
+```yaml
+integrations:
+  ssh: {enabled: true}         # ssh to sandboxes
+  herdr-app: {enabled: true}   # run the agent in the Herdr app (turns on ssh)
+```
+
+- **`ssh`**: `ssh -F ~/.local/state/mbx/ssh/config <sandbox>` reaches a running sandbox, for tools that work over ssh. It uses a key of mbx's own, made on first use and authorized for microsandbox's ssh (`msb ssh authorize`), which covers all sandboxes
+- **`herdr-app`**: adds the sandbox to the Herdr app (not the TUI herdr) as an hc machine (`vm-<hash>`), and `mbx run` starts the agent in a tab of the sandbox's own space there. hc in the VM starts terminals that stay in the sandbox, so the agent can open more tabs in its space with `hc run`. Started in the app, `mbx run`'s own pane is put away until the agent exits, then comes back as the sandbox stops. The machine and its space are removed when the sandbox stops
+
+See [docs/how-it-works.md](docs/how-it-works.md#integrations) for the details.
 
 ## How it works
 

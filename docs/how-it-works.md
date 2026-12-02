@@ -113,17 +113,33 @@ Only remote (HTTP) servers go through the gateway. A stdio server in a repositor
 
 ### ssh
 
-`integrations.ssh` lets `ssh -F ~/.local/state/mbx/ssh/config <sandbox>` reach a sandbox, for tools that work over ssh.
+`integrations.ssh` lets `ssh -F ~/.local/state/mbx/ssh/config <sandbox>` reach a running sandbox, for tools that work over ssh.
 
-- The ssh config reaches any sandbox through `msb ssh serve --stdio <sandbox>`, which serves ssh on the host and runs the session in the VM. `msb exec` doesn't do here: without a terminal on both ends, it holds back output until the command exits
+- The ssh config reaches a sandbox through `msb ssh serve --stdio <sandbox>`, which serves ssh on the host and runs the session in the VM. `msb exec` doesn't do here: without a terminal on both ends, it holds back output until the command exits
+- Only a running sandbox is reached. `msb ssh serve` would start a stopped one, but without what `mbx run` does on start (fetching the secrets, the setup script). It also keeps a tool that reconnects on its own (like hc) from starting the sandbox again right after it's stopped
 - The key is mbx's own (`~/.local/state/mbx/ssh/id_ed25519`), not from `~/.ssh`, and outside the directories mounted in VMs. `msb ssh authorize` adds it to `~/.microsandbox/ssh/authorized_keys`, which covers all sandboxes. That gives nothing `msb exec` doesn't already, as `msb ssh serve` runs on the host, as long as no `msb ssh serve --port` listens where a VM can reach it
-- The sandbox's host key is kept in `~/.local/state/mbx/ssh/known_hosts` on first connect
+- Each sandbox's host key is kept in `~/.local/state/mbx/ssh/known_hosts` on first connect, and dropped when mbx removes the sandbox, so one made again under the same name can be reached
 
 ### Herdr app
 
-`integrations.herdr-app` (which turns on ssh) adds each sandbox to the Herdr app (not the TUI herdr) as an hc machine of the same name, reached over ssh (`hc machine add --via 'ssh -F … <sandbox>' --install`), after the sandbox starts.
+`integrations.herdr-app` (which turns on ssh) adds each sandbox to the Herdr app (not the TUI herdr) as an hc machine named `vm-` and a hash of the sandbox name (its space is named after the sandbox), reached over ssh (`hc machine add --via 'ssh -o BatchMode=yes -F … <sandbox>' --install`, as hc's line must ask nothing), after the sandbox starts.
 
-- hc is installed in the VM on the first start, and runs its own herdr-core there. That core starts terminals in the VM only, so hc used from inside the sandbox (by an agent, say) opens terminals that stay in the sandbox; with the `herdr.space` label, they show in the app as tabs of a space on that machine
+- hc is installed in the VM on the first start (and linked into `/usr/local/bin`), and runs its own herdr-core there. That core starts terminals in the VM only, so hc used from inside the sandbox (by an agent, say) opens terminals that stay in the sandbox; with the `herdr.space` label, they show in the app as tabs of a space on that machine. claude is told this in its sandbox prompt
 - From the host, `hc run --on <sandbox> …` and `herdr-app do space.new --machine <sandbox>` start terminals in the VM
-- The machine isn't added with `--temp`, as the app leaves such machines out. `mbx rm` (and `--rm`) removes it, if it's the one mbx added
+- New terminals in the VM (the app's new tabs and splits there) get bash when the image has it, set in hc's config in the VM (`~/.config/herdr-core/config.toml`). Without it, hc's shell is sh, as msb's sessions don't set `$SHELL`. It isn't a login shell, as `/etc/profile` resets `PATH`
+- The machine isn't added with `--temp`, as the app leaves such machines out. Instead, mbx removes it (if it's the one mbx added) when the sandbox stops, on `mbx run`'s exit or with `mbx stop`, as hc can't reach it then. The app drops its spaces with it. The next start adds it again
+- A machine left from a sandbox stopped without mbx is kept; on start, mbx waits for hc to reach it again
 - Splitting panes and other changes to the app's window go through the host's `herdr-app`, which the VM can't reach
+
+#### Starting the agent in a space
+
+`mbx run` starts the agent in the app instead of in its own terminal:
+
+1. The sandbox's space (named after it, on its machine) is made on first use, with a shell in the VM as its first tab
+2. The agent is started with `hc run --on <sandbox> --label herdr.space=<space>` as a tab of that space, and focused. It's started with hc rather than by the app, which runs commands in a login shell that stays after they exit
+3. When `mbx run` was started in the app, its own pane is put away (`terminal.park`) while the agent runs; its terminal keeps running
+4. `mbx run` waits for the agent to exit. Then it brings its pane back as a tab of its space (by labeling its terminal with the space's `herdr.space`), focuses it, stops (or with `--rm`, removes) the sandbox as usual, and exits with the agent's exit code. A pane that was a tab of its own gets its name and place back. One from a split can't be put back in it, so it's a new tab right of the one it was in. If `mbx run` is killed before that, its terminal stays put away; `hc ls` lists it
+
+Ctrl+C in `mbx run`'s terminal (while it's put away, with `hc keys <terminal> ctrl+c`) ends the agent, and `mbx run` goes on as when it exits (exiting with 130).
+
+The agent's terminal carries the space's `herdr.space` label, so the agent finds its space with `hc get $HC_TERMINAL_ID` and adds tabs to it.

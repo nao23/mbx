@@ -1,14 +1,14 @@
 # mbx's ssh config for its sandboxes (ssh -F <this file> <sandbox>), rewritten by mbx
 Host *
   User root
-  # %h is the sandbox named on ssh's command line
-  ProxyCommand msb ssh serve --stdio %h
+  # %n is the sandbox named on ssh's command line, as given (%h is lowercased, and sandbox names aren't).
+  # Only while it's running: msb ssh serve would start a stopped sandbox, but mbx run starts sandboxes, as it
+  # fetches the secrets and runs the setup script
+  ProxyCommand sh -c 'msb inspect "$1" --format json | grep -q "\"status\": *\"Running\"" && exec msb ssh serve --stdio "$1"' sh %n
   # mbx's own key, not the keys in ~/.ssh or the ssh agent
   IdentityFile {{.Key}}
   IdentitiesOnly yes
   # The host key is kept on first connect, and checked after
   UserKnownHostsFile {{.KnownHosts}}
   StrictHostKeyChecking accept-new
-  # Fail instead of asking, as hc --via needs
-  BatchMode yes
   LogLevel ERROR
