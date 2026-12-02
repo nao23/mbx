@@ -180,12 +180,18 @@ func startInSpace(r *msb.Runner, name, workdir string, command []string) (string
 	if err != nil {
 		return "", err
 	}
+	env := []string{"<the sandbox's env>"}
+	if !r.DryRun {
+		if env, err = sandboxEnv(name); err != nil {
+			return "", err
+		}
+	}
 	run := append(
 		[]string{
 			"run", "--on", machine, "--bg", "--json", "--no-parent", "--no-notify", "--cwd", workdir,
-			"--label", "herdr.space=" + localID(space), "--",
+			"--label", "herdr.space=" + localID(space), "--", "env",
 		},
-		command...,
+		append(env, command...)...,
 	)
 	if r.DryRun {
 		r.Show("hc", run...)
@@ -221,6 +227,36 @@ func startInSpace(r *msb.Runner, name, workdir string, command []string) (string
 	}
 	ui.Done(terminal, "started; waiting for it to exit (Ctrl+C here ends it)")
 	return terminal, nil
+}
+
+// Variables of msb exec's env that aren't the sandbox's: the process's own, and the VM's boot's (also KRUN_*)
+var notSandboxEnv = map[string]bool{
+	"HOME": true, "PWD": true, "OLDPWD": true, "SHLVL": true, "TERM": true, "_": true,
+	"transparent_hugepage": true,
+}
+
+// sandboxEnv returns the env msb exec gives commands (the config's, the agent's, the CA's and the secrets'
+// placeholders) as NAME=value. Terminals hc starts get the env of the VM's herdr-core instead, which has none
+// of it, so the agent is started with it.
+func sandboxEnv(name string) ([]string, error) {
+	out, err := exec.Command("msb", "exec", name, "--", "cat", "/proc/self/environ").Output()
+	if err != nil {
+		return nil, fmt.Errorf("the sandbox's env: %w", err)
+	}
+	return parseEnv(out), nil
+}
+
+// parseEnv returns the sandbox's variables in environ (NAME=value, NUL-separated)
+func parseEnv(environ []byte) []string {
+	var env []string
+	for _, kv := range strings.Split(string(environ), "\x00") {
+		name, _, ok := strings.Cut(kv, "=")
+		if !ok || notSandboxEnv[name] || strings.HasPrefix(name, "KRUN_") {
+			continue
+		}
+		env = append(env, kv)
+	}
+	return env
 }
 
 // herdrSpace returns the ID of the sandbox's space (one on its machine, named after the sandbox), making it if

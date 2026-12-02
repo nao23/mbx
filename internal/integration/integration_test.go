@@ -86,6 +86,16 @@ func TestMachineName(t *testing.T) {
 	}
 }
 
+// The agent gets msb exec's env but the process's own variables and the VM's boot's
+func TestParseEnv(t *testing.T) {
+	environ := "PATH=/usr/bin\x00HOME=/root\x00CLAUDE_CONFIG_DIR=/root/.claude-state\x00KRUN_BOOT_START_NS=1\x00" +
+		"GH_TOKEN=$MSB_GH_TOKEN\x00PWD=/\x00TERM=xterm\x00transparent_hugepage=madvise\x00A=b=c\x00"
+	want := []string{"PATH=/usr/bin", "CLAUDE_CONFIG_DIR=/root/.claude-state", "GH_TOKEN=$MSB_GH_TOKEN", "A=b=c"}
+	if got := parseEnv([]byte(environ)); !slices.Equal(got, want) {
+		t.Errorf("parseEnv = %q, want %q", got, want)
+	}
+}
+
 // The ssh config reaches any running sandbox through msb ssh serve,
 // with mbx's own key and known_hosts (both in its state dir).
 // The command line names the config and the sandbox, quoted
