@@ -119,11 +119,11 @@ func TestMicrosandboxFlags(t *testing.T) {
 	}
 }
 
-// The setup script holds the enabled features' parts only, and is empty with none
+// The setup script holds the enabled features' parts only, and the DNS relay's always
 func TestSetupScript(t *testing.T) {
 	cfg := loadConfig(t, "docker: {enabled: false, emulation: false}\nuv: {vm_venv: false}\n", "/work")
-	if s := setupScript(features(cfg, "/work", "", nil)); s != "" {
-		t.Errorf("setupScript with nothing enabled = %q, want empty", s)
+	if s := setupScript(features(cfg, "/work", "", nil)); strings.Count(s, "\n(\n") != 1 || !strings.Contains(s, "dnsmasq") {
+		t.Errorf("setupScript with nothing enabled = %q, want the DNS relay's part only", s)
 	}
 
 	cfg = loadConfig(t, `

@@ -41,9 +41,10 @@ type Setup struct {
 	Script  string
 }
 
-// constructors are in setup script order (ECR logs in to Docker, so it comes after it; the config's setup
-// runs last, with everything ready). Each returns nil when disabled.
+// constructors are in setup script order (DNS first, as the rest may use it; ECR logs in to Docker, so it comes
+// after it; the config's setup runs last, with everything ready). Each returns nil when disabled.
 var constructors = []func(cfg *config.Config) (*Feature, error){
+	newDNS,
 	newEmulation,
 	newDocker,
 	newGit,

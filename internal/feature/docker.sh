@@ -1,10 +1,20 @@
-# Container DNS goes through dnsmasq in the VM: microsandbox's DNS returns SERVFAIL for non-EDNS answers
-# over 512 bytes, which breaks musl (Alpine) containers. AAAA is dropped, as containers have no IPv6 route
 mountpoint -q /var/lib/docker || exit 0
 docker info >/dev/null 2>&1 && exit 0
-upstream=$(awk '/^nameserver/ && $2 ~ /\./ {print $2; exit}' /etc/resolv.conf)
-pidof dnsmasq >/dev/null || dnsmasq --no-resolv --server="$upstream" --listen-address=172.17.0.1 --bind-dynamic \
-  --filter-AAAA --edns-packet-max=512 --no-hosts --cache-size=1000
+
+# Container DNS goes through dnsmasq in the VM: microsandbox's DNS returns SERVFAIL for non-EDNS answers
+# over 512 bytes, which breaks musl (Alpine) containers. AAAA is dropped, as containers have no IPv6 route.
+# It forwards to msb's nameservers, kept by the VM's DNS setup (dns.sh) when it points /etc/resolv.conf to
+# its own dnsmasq
+resolv=/run/mbx/resolv.conf.msb
+[ -f "$resolv" ] || resolv=/etc/resolv.conf
+upstream=$(awk '/^nameserver/ && $2 ~ /\./ {print $2; exit}' "$resolv")
+
+pid=/run/mbx/dnsmasq-docker.pid
+mkdir -p /run/mbx
+if [ "$(cat "/proc/$(cat "$pid" 2>/dev/null)/comm" 2>/dev/null)" != dnsmasq ]; then
+  dnsmasq --no-resolv --server="$upstream" --listen-address=172.17.0.1 --bind-dynamic \
+    --filter-AAAA --edns-packet-max=512 --no-hosts --cache-size=1000 --pid-file="$pid"
+fi
 
 # Containers and docker build's RUN steps trust microsandbox's CA like the VM does, through mbx-runc.
 # mbx-runc wraps runc: it mounts the CA files on the container's /dev, and points the usual CA variables

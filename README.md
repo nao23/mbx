@@ -79,8 +79,9 @@ microsandbox_config:
 
 An image not built on the default one needs what the agent and the enabled features run (Ubuntu package names in parentheses):
 
+- Any: `dnsmasq` (`dnsmasq-base`), which the VM's DNS goes through (without it, musl programs such as uv may fail to resolve some names)
 - `claude` agent: `claude`
-- `docker`: `dockerd` and the docker CLI (`docker.io`), `iptables`, `dnsmasq` (`dnsmasq-base`), `jq`
+- `docker`: `dockerd` and the docker CLI (`docker.io`), `iptables`, `jq`
 - `docker.emulation`: QEMU user mode with its binfmt entries (`qemu-user`, `qemu-user-binfmt`)
 - `github`: `git`, and `gh` to use the GitHub CLI
 - `uv`: `uv`

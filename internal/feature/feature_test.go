@@ -89,14 +89,14 @@ func TestEnabled(t *testing.T) {
 	if want := []string{"ECR_TOKEN", "GH_TOKEN"}; !slices.Equal(envs, want) {
 		t.Errorf("secrets = %v, want %v", envs, want)
 	}
-	// ECR logs in to Docker, so it comes after Docker starts; the config's setup comes last
-	if want := []string{"Run", "Start", "Keep", "Log", "Rewrite", "The"}; !slices.Equal(setups, want) {
+	// DNS comes first; ECR logs in to Docker, so it comes after Docker starts; the config's setup comes last
+	if want := []string{"Relay", "Run", "Start", "Keep", "Log", "Rewrite", "The"}; !slices.Equal(setups, want) {
 		t.Errorf("setup order (first words) = %v, want %v", setups, want)
 	}
 
 	cfg = loadConfig(t, "docker: {enabled: false, emulation: false}\nuv: {vm_venv: false}\n")
-	if features, _ := Enabled(cfg); len(features) != 0 {
-		t.Errorf("Enabled with nothing enabled = %d features, want none", len(features))
+	if features, _ := Enabled(cfg); len(features) != 1 || features[0].Name != "dns" {
+		t.Errorf("Enabled with nothing enabled = %d features, want dns only", len(features))
 	}
 }
 
@@ -248,6 +248,7 @@ func TestScripts(t *testing.T) {
 		"ecr.sh":       ecrScript,
 		"github.sh":    githubScript,
 		"clone.sh":     cloneScript,
+		"dns.sh":       dnsScript,
 	} {
 		if _, err := parser.Parse(strings.NewReader(script), name); err != nil {
 			t.Errorf("%s doesn't parse: %v", name, err)
