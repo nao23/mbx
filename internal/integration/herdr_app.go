@@ -180,8 +180,13 @@ func startInSpace(r *msb.Runner, name, workdir string, command []string) (string
 	if err != nil {
 		return "", err
 	}
-	run := append([]string{"run", "--on", machine, "--bg", "--json", "--no-parent", "--no-notify", "--cwd", workdir,
-		"--label", "herdr.space=" + localID(space), "--"}, command...)
+	run := append(
+		[]string{
+			"run", "--on", machine, "--bg", "--json", "--no-parent", "--no-notify", "--cwd", workdir,
+			"--label", "herdr.space=" + localID(space), "--",
+		},
+		command...,
+	)
 	if r.DryRun {
 		r.Show("hc", run...)
 		r.Show("herdr-app", "do", "agent.focus", "--terminal", machine+"/<terminal>")
