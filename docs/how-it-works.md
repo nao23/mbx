@@ -38,7 +38,8 @@ With `clone: true` in the config or `mbx run --clone`, the agent works in a git 
 - On the first start, the setup script clones it to `/var/lib/mbx/clone` on the VM's disk, at the commit checked out on the host (a branch, or a detached commit). Uncommitted changes and untracked files aren't carried over; `mbx run` warns when there are some
 - The clone is bind-mounted at the repository's path on every start (a bind mount doesn't survive a restart), so the working directory is at the same path as on the host. This also hides the host's files when a mount in `microsandbox_flags` (such as a parent directory) puts them at that path
 - The clone gets the host's remotes (`url`, `pushurl`, `fetch`, `push`) except local paths, its branches and remote-tracking branches, and the upstreams on the remotes it gets. The rest of the repository's `.git/config` stays on the host
-- The working directory must be in a repository's main working tree: a linked worktree's or a submodule's `.git` points to a git dir that isn't mounted. Submodules and Git LFS files aren't fetched
+- Submodules are checked out (nested ones too) at the commits the clone records, cloned from their git dirs in the host's `.git/modules`, so without the network. Their URLs are then set back to `.gitmodules`'. A submodule the host hasn't cloned is left out; one that fails to check out leaves a warning, not a failed start
+- The working directory must be in a repository's main working tree: a linked worktree's or a submodule's `.git` points to a git dir that isn't mounted. Git LFS files aren't fetched
 - The mode is set when the sandbox is created and labelled on it (`mbx.clone=1`). Reconnecting keeps the mode it was created in, with a warning if the config or flags say otherwise
 - The clone is kept while the sandbox is (stopped on exit, unless `--rm`), and goes when it's removed. Push the work (with `github` enabled) before `mbx rm`
 

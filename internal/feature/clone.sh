@@ -67,3 +67,26 @@ mv .git "$dest/.git"
 cd "$dest"
 rm -rf "$tmp"
 git reset -q --hard
+
+# clone_submodules checks out the submodules of the repository in the current directory, at the commits it
+# records, cloned from their git dirs in the host's ($1), so without the network. A submodule the host hasn't
+# cloned is left out. Their URLs are then set back to .gitmodules'
+clone_submodules() {
+  [ -f .gitmodules ] || return 0
+  git config -f .gitmodules --get-regexp '^submodule\..*\.path$' | while read -r key path; do
+    name=${key#submodule.}
+    name=${name%.path}
+    [ -d "$1/modules/$name" ] || continue
+    git submodule init -q -- "$path" &&
+      git config "submodule.$name.url" "$1/modules/$name" &&
+      git -c protocol.file.allow=always submodule update -q -- "$path" &&
+      git submodule sync -q -- "$path" &&
+      (cd "$path" && clone_submodules "$1/modules/$name") ||
+      return 1
+  done
+}
+
+# A submodule that fails doesn't fail the start, as the clone is done (and isn't redone)
+if ! clone_submodules "$src/.git"; then
+  echo "mbx: not all submodules were checked out; run git submodule update --init in $dest" >&2
+fi
