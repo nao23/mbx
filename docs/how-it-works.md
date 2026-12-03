@@ -124,7 +124,7 @@ Only remote (HTTP) servers go through the gateway. A stdio server in a repositor
 
 ### Herdr app
 
-`integrations.herdr-app` (which turns on ssh) adds each sandbox to the Herdr app (not the TUI herdr) as an hc machine named `vm-` and a hash of the sandbox name (its space is named after the sandbox), reached over ssh (`hc machine add --via 'ssh -o BatchMode=yes -F … <sandbox>' --install`, as hc's line must ask nothing), after the sandbox starts.
+`integrations.herdr-app` (which turns on ssh) adds each sandbox to the Herdr app (not the TUI herdr) as an hc machine named `vm-` and a hash of the sandbox name (its space is named after the working directory), reached over ssh (`hc machine add --via 'ssh -o BatchMode=yes -F … <sandbox>' --install`, as hc's line must ask nothing), after the sandbox starts.
 
 - hc is installed in the VM on the first start (and linked into `/usr/local/bin`), and runs its own herdr-core there. That core starts terminals in the VM only, so hc used from inside the sandbox (by an agent, say) opens terminals that stay in the sandbox; with the `herdr.space` label, they show in the app as tabs of a space on that machine. claude is told this in its sandbox prompt
 - From the host, `hc run --on <sandbox> …` and `herdr-app do space.new --machine <sandbox>` start terminals in the VM
@@ -138,7 +138,7 @@ Only remote (HTTP) servers go through the gateway. A stdio server in a repositor
 
 `mbx run` starts the agent in the app instead of in its own terminal:
 
-1. The sandbox's space (named after it, on its machine) is made on first use, with a shell in the VM as its first tab
+1. The sandbox's space (named after the working directory, on its machine) is made on first use, with a shell in the VM as its first tab
 2. The agent is started with `hc run --on <sandbox> --label herdr.space=<space>` as a tab of that space, and focused. It's started with hc rather than by the app, which runs commands in a login shell that stays after they exit
 3. When `mbx run` was started in the app, its own pane is put away (`terminal.park`) while the agent runs; its terminal keeps running
 4. `mbx run` waits for the agent to exit. Then it brings its pane back as a tab of its space (by labeling its terminal with the space's `herdr.space`), focuses it, stops (or with `--rm`, removes) the sandbox as usual, and exits with the agent's exit code. A pane that was a tab of its own gets its name and place back. One from a split can't be put back in it, so it's a new tab right of the one it was in. If `mbx run` is killed before that, its terminal stays put away; `hc ls` lists it

@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -36,7 +37,7 @@ func prepareHerdrApp(*msb.Runner) error {
 func hcVia(name string) string { return SSHCommand(name, "-o", "BatchMode=yes") }
 
 // machineName is the sandbox's hc machine name: vm- and a hash of the sandbox name, which says it's a VM and
-// fits what hc takes (1-32 of a-z 0-9 - _ .). Which sandbox it is shows in the space's name.
+// fits what hc takes (1-32 of a-z 0-9 - _ .). Which directory it's for shows in the space's name.
 func machineName(sandbox string) string {
 	sum := sha256.Sum256([]byte(sandbox))
 	return "vm-" + hex.EncodeToString(sum[:4])
@@ -209,7 +210,7 @@ func runInSpace(r *msb.Runner, name, workdir string, command []string) (int, err
 // shell that stays after they exit.
 func startInSpace(r *msb.Runner, name, workdir string, command []string) (string, error) {
 	machine := machineName(name)
-	space, shellTab, err := herdrSpace(r, name, machine, workdir)
+	space, shellTab, err := herdrSpace(r, machine, workdir)
 	if err != nil {
 		return "", err
 	}
@@ -292,10 +293,11 @@ func parseEnv(environ []byte) []string {
 	return env
 }
 
-// herdrSpace returns the ID of the sandbox's space (one on its machine, named after the sandbox), making it if
-// missing. A space is made with a shell tab, which it also returns, so it can be closed once the agent has a
-// tab ("" for a space already there)
-func herdrSpace(r *msb.Runner, name, machine, workdir string) (space, shellTab string, err error) {
+// herdrSpace returns the ID of the sandbox's space (one on its machine, named after the working directory),
+// making it if missing. A space is made with a shell tab, which it also returns, so it can be closed once the
+// agent has a tab ("" for a space already there)
+func herdrSpace(r *msb.Runner, machine, workdir string) (space, shellTab string, err error) {
+	name := filepath.Base(workdir)
 	for _, s := range appSpaces() {
 		if s.Machine == machine && s.Name == name {
 			return s.ID, "", nil
