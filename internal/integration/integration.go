@@ -57,14 +57,15 @@ func Enabled(cfg *config.Config) []Integration {
 	return out
 }
 
-// Stopped cleans up after a stopped sandbox, whatever the config says now (it may have changed since)
-func Stopped(r *msb.Runner, name string) {
+// Stopping cleans up for a sandbox about to stop, whatever the config says now (it may have changed since).
+// It's done before the stop, which takes seconds, so the Herdr app drops the sandbox's machine right away
+func Stopping(r *msb.Runner, name string) {
 	dropHerdrMachine(r, name)
 }
 
-// Removed cleans up after a removed sandbox, whatever the config says now (it may have changed since)
-func Removed(r *msb.Runner, name string) {
-	Stopped(r, name)
+// Removing cleans up for a sandbox about to be removed, whatever the config says now (it may have changed since)
+func Removing(r *msb.Runner, name string) {
+	Stopping(r, name)
 	forgetHostKey(r, name)
 }
 

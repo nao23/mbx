@@ -318,13 +318,10 @@ func Names() []string {
 
 func Stop(names ...string) error {
 	r := &msb.Runner{}
-	if err := r.Run(append([]string{"stop"}, names...)...); err != nil {
-		return err
-	}
 	for _, name := range names {
-		integration.Stopped(r, name)
+		integration.Stopping(r, name)
 	}
-	return nil
+	return r.Run(append([]string{"stop"}, names...)...)
 }
 
 func Remove(names ...string) {
@@ -335,16 +332,16 @@ func Remove(names ...string) {
 }
 
 func stop(r *msb.Runner, name string) {
+	integration.Stopping(r, name)
 	r.Step(msb.OnHost, "Stop the sandbox", "It's kept: mbx run starts it again, and mbx rm removes it")
 	_ = r.Task(ui.Err.Bold(name), "stop", "--quiet", name)
-	integration.Stopped(r, name)
 }
 
 func remove(r *msb.Runner, name string) {
+	integration.Removing(r, name)
 	r.Step(msb.OnHost, "Remove the sandbox", "The Docker disk goes with it; session history shared with the host is kept")
 	_ = r.Task(ui.Err.Bold(name), "rm", "-f", "--quiet", name)
 	r.RemoveFile(mcpgateway.SandboxFile(name))
-	integration.Removed(r, name)
 }
 
 // validate checks what buildPlan relies on.

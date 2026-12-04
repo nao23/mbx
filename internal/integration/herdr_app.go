@@ -147,7 +147,7 @@ func reconnect(r *msb.Runner, machine string) {
 }
 
 // dropHerdrMachine removes the sandbox's hc machine, if mbx added it, and the app drops its space with it.
-// It's done when the sandbox stops, as hc can't reach it then; the next start adds it again
+// It's done when the sandbox stops (just before), as hc can't reach it then; the next start adds it again
 func dropHerdrMachine(r *msb.Runner, name string) {
 	machine := machineName(name)
 	m := hcMachineNamed(machine)
