@@ -26,6 +26,28 @@ func TestBridgeScript(t *testing.T) {
 	}
 }
 
+// Past its max, the log moves to <log>.1, replacing the one there, and a new log starts. An existing log's
+// size counts, so a restarted gateway rotates on time
+func TestRotatingLog(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "gateway.log")
+	os.WriteFile(path, []byte("old\n"), 0o600)
+	os.WriteFile(path+".1", []byte("older\n"), 0o600)
+	l, err := openRotatingLog(path, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, line := range []string{"a1234\n", "b1234\n", "c1\n"} {
+		if _, err := l.Write([]byte(line)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for file, want := range map[string]string{path + ".1": "old\na1234\n", path: "b1234\nc1\n"} {
+		if got, _ := os.ReadFile(file); string(got) != want {
+			t.Errorf("%s = %q, want %q", filepath.Base(file), got, want)
+		}
+	}
+}
+
 var testPolicy = toolPolicy{
 	permissions:       map[string]string{"slack_create_canvas": "blocked", "slack_send_message": "ask"},
 	defaultPermission: "ask",

@@ -97,14 +97,14 @@ func Start() error {
 	if err != nil {
 		return err
 	}
-	logPath := filepath.Join(dir(), "gateway.log")
-	logf, err := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	// The gateway writes its log itself (rotated); this takes the rest, such as a panic or an error at startup
+	stderr, err := os.OpenFile(stderrPath(), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 	if err != nil {
 		return err
 	}
-	defer logf.Close()
+	defer stderr.Close()
 	cmd := exec.Command(exe, "mcp-gw", "serve")
-	cmd.Stdout, cmd.Stderr = logf, logf
+	cmd.Stdout, cmd.Stderr = stderr, stderr
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true} // outlive this mbx
 	if err := cmd.Start(); err != nil {
 		return err
@@ -117,7 +117,7 @@ func Start() error {
 	go func() { exited <- cmd.Wait() }()
 	select {
 	case <-exited:
-		return fmt.Errorf("MCP gateway exited at startup; see %s", logPath)
+		return fmt.Errorf("MCP gateway exited at startup; see %s and %s", stderrPath(), logPath())
 	case <-time.After(300 * time.Millisecond):
 	}
 	ui.Done("MCP gateway started", fmt.Sprintf("pid %d", pid))
@@ -132,7 +132,7 @@ func waitSocket(id string) error {
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
-	return fmt.Errorf("the MCP gateway didn't open %s; see %s", SocketPath(id), filepath.Join(dir(), "gateway.log"))
+	return fmt.Errorf("the MCP gateway didn't open %s; see %s", SocketPath(id), logPath())
 }
 
 func Stop() error {
@@ -155,7 +155,7 @@ func Status() error {
 	st := ui.For(os.Stdout)
 	home, _ := os.UserHomeDir()
 	if pid := pid(); pid != 0 {
-		log := strings.Replace(filepath.Join(dir(), "gateway.log"), home, "~", 1)
+		log := strings.Replace(logPath(), home, "~", 1)
 		fmt.Printf("%s %s  %s\n", st.OK(), st.Bold("MCP gateway running"), st.Dim(fmt.Sprintf("pid %d · log %s", pid, log)))
 	} else {
 		fmt.Printf("%s %s\n", st.Dim("○"), st.Bold("MCP gateway not running"))

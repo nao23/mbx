@@ -37,6 +37,11 @@ func Serve() error {
 	if err := os.MkdirAll(filepath.Dir(SocketPath("x")), 0o700); err != nil {
 		return err
 	}
+	logFile, err := openRotatingLog(logPath(), logMax)
+	if err != nil {
+		return err
+	}
+	log.SetOutput(logFile)
 	gw := &gateway{upstreams: map[string]*upstream{}, sockets: map[string]*sandboxSocket{}}
 	log.Printf("MCP gateway serving sockets in %s", filepath.Dir(SocketPath("x")))
 	for {
