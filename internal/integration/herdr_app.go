@@ -2,6 +2,7 @@ package integration
 
 import (
 	"crypto/sha256"
+	_ "embed"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -9,6 +10,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -45,7 +47,7 @@ func machineName(sandbox string) string {
 
 // The machine: added on start, removed on stop
 
-func startedHerdrApp(r *msb.Runner, name string) error {
+func startedHerdrApp(r *msb.Runner, name, loginShell string) error {
 	machine := machineName(name)
 	r.Step(
 		msb.OnHost,
@@ -55,7 +57,7 @@ func startedHerdrApp(r *msb.Runner, name string) error {
 	)
 	switch m := hcMachineNamed(machine); {
 	case m == nil:
-		if err := addMachine(r, name, machine); err != nil {
+		if err := addMachine(r, name, machine, loginShell); err != nil {
 			return err
 		}
 	case m.Target == hcVia(name):
@@ -70,17 +72,17 @@ func startedHerdrApp(r *msb.Runner, name string) error {
 }
 
 // addMachine adds the sandbox as an hc machine, installing hc in the VM if it isn't there
-func addMachine(r *msb.Runner, name, machine string) error {
+func addMachine(r *msb.Runner, name, machine, loginShell string) error {
 	// A sandbox removed without mbx may have left its host key behind
 	forgetHostKey(r, name)
-	if err := prepareVMForHC(r, name); err != nil {
+	if err := prepareVMForHC(r, name, loginShell); err != nil {
 		return err
 	}
 	return task(r, machine, "hc", "machine", "add", "--via", hcVia(name), "--name", machine, "--install", "--json")
 }
 
 // prepareVMForHC sets up hc in the VM before it starts there
-func prepareVMForHC(r *msb.Runner, name string) error {
+func prepareVMForHC(r *msb.Runner, name, loginShell string) error {
 	// hc in the VM keeps its terminals' state, and would bring back the last start's terminals (which ended
 	// with the VM) as shells, in spaces the app shows again. So it starts afresh, unless it's running
 	fresh := `grep -qsx herdr-core /proc/[0-9]*/comm || rm -rf "$HOME/.local/state/herdr-core"`
@@ -99,12 +101,27 @@ func prepareVMForHC(r *msb.Runner, name string) error {
 	if err := r.Task("The sandbox's env for shells in the VM", "exec", name, "--", "sh", "-c", write); err != nil {
 		return err
 	}
-	// New terminals in the VM (the app's new tabs and splits) get hc's shell, sh without $SHELL, which
-	// msb's sessions don't set. bash, when there's one, is a login shell, so it reads envFile (after
-	// /etc/profile resets PATH, which envFile sets back)
-	bash := `[ -x /bin/bash ] || exit 0; mkdir -p "$HOME/.config/herdr-core" && ` +
-		`echo 'shell = ["/bin/bash", "-l"]' >"$HOME/.config/herdr-core/config.toml"`
-	return r.Task("bash for new terminals in the VM", "exec", name, "--", "sh", "-c", bash)
+	script, err := HCShellScript(loginShell)
+	if err != nil {
+		return err
+	}
+	return r.Task("The shell for new terminals in the VM", "exec", name, "--", "sh", "-c", script)
+}
+
+//go:embed hc_shell.sh
+var hcShellScript string
+
+// safeShell is what a shell's name or path may hold. It goes into a TOML string inside an sh command line
+// in hc's config, so quoting and escaping are left out by keeping to words that need neither
+var safeShell = regexp.MustCompile(`^[A-Za-z0-9_+./-]*$`)
+
+// HCShellScript returns the script (run in the VM) that sets the shell for new terminals hc starts
+// (hc_shell.sh): loginShell as a login shell, or bash when it's empty or the VM lacks it
+func HCShellScript(loginShell string) (string, error) {
+	if !safeShell.MatchString(loginShell) {
+		return "", fmt.Errorf("integrations.herdr-app.shell: %q has characters other than letters, digits and _+./-", loginShell)
+	}
+	return "env_file=" + envFile + "\nlogin_shell=" + loginShell + "\n" + hcShellScript, nil
 }
 
 // envFile is where login shells in the VM get the sandbox's env from

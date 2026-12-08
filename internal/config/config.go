@@ -41,7 +41,8 @@ type Config struct {
 			Enabled bool `yaml:"enabled"`
 		} `yaml:"ssh"`
 		HerdrApp struct {
-			Enabled bool `yaml:"enabled"`
+			Enabled bool   `yaml:"enabled"`
+			Shell   string `yaml:"shell"`
 		} `yaml:"herdr-app"`
 	} `yaml:"integrations"`
 	MCPGateway struct {

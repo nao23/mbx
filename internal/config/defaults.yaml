@@ -116,8 +116,12 @@ integrations:
   # mbx run starts the agent in a tab of the sandbox's space in the app, not in its own terminal, so the
   # agent can add tabs to the space with hc. Started in the app, its own pane is put away until the agent exits.
   # Then it's back, as a tab, and mbx run stops the sandbox as usual
+  # shell: the login shell for the app's new tabs and splits in the VM (a command name or path in the VM, such as
+  # zsh; letters, digits and _+./- only). "" is bash (when the image has it). A shell the image lacks falls
+  # back to bash
   herdr-app:
     enabled: false
+    shell: ""
 
 # The MCP gateway on the host (mbx mcp-gw), which forwards the VM's MCP requests with tokens that stay
 # on the host. It listens on a unix socket per sandbox, not on the network

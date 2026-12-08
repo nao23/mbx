@@ -48,9 +48,11 @@ func Enabled(cfg *config.Config) []Integration {
 	}
 	if in.HerdrApp.Enabled {
 		out = append(out, Integration{
-			Name:     "herdr-app",
-			Prepare:  prepareHerdrApp,
-			Started:  startedHerdrApp,
+			Name:    "herdr-app",
+			Prepare: prepareHerdrApp,
+			Started: func(r *msb.Runner, name string) error {
+				return startedHerdrApp(r, name, in.HerdrApp.Shell)
+			},
 			RunAgent: runInSpace,
 		})
 	}

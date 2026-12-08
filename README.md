@@ -205,6 +205,7 @@ network_extras:
 integrations:                   # tools on the host that connect to sandboxes (see How it works)
   ssh: {enabled: false}         # ssh -F ~/.local/state/mbx/ssh/config <sandbox>
   herdr-app: {enabled: false}   # run the agent in the sandbox's space in the Herdr app (turns on ssh)
+  #   shell: zsh                 #   the login shell for the app's new tabs in the VM (default: bash)
 
 secret_sources:                 # where the values of secrets in microsandbox_config.secrets come from
   MY_TOKEN: {keyring: my-token}      # one of keyring / command / env
@@ -301,7 +302,7 @@ integrations:
 ```
 
 - **`ssh`**: `ssh -F ~/.local/state/mbx/ssh/config <sandbox>` reaches a running sandbox, for tools that work over ssh. It uses a key of mbx's own, made on first use and authorized for microsandbox's ssh (`msb ssh authorize`), which covers all sandboxes
-- **`herdr-app`**: adds the sandbox to the Herdr app (not the TUI herdr) as an hc machine (`vm-<hash>`), and `mbx run` starts the agent in a tab of the sandbox's own space there. hc in the VM starts terminals that stay in the sandbox, so the agent can open more tabs in its space with `hc run`. Started in the app, `mbx run`'s own pane is put away until the agent exits, then comes back as the sandbox stops. The machine and its space are removed when the sandbox stops
+- **`herdr-app`**: adds the sandbox to the Herdr app (not the TUI herdr) as an hc machine (`vm-<hash>`), and `mbx run` starts the agent in a tab of the sandbox's own space there. hc in the VM starts terminals that stay in the sandbox, so the agent can open more tabs in its space with `hc run`. Started in the app, `mbx run`'s own pane is put away until the agent exits, then comes back as the sandbox stops. The machine and its space are removed when the sandbox stops. New tabs and splits in the VM open bash as a login shell; `shell: zsh` (a command name or path in the VM) changes it
 
 See [docs/how-it-works.md](docs/how-it-works.md#integrations) for the details.
 

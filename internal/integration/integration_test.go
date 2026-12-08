@@ -2,6 +2,7 @@ package integration
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -106,6 +107,61 @@ func TestEnvProfile(t *testing.T) {
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("envProfile lacks %q:\n%s", want, got)
+		}
+	}
+}
+
+// New terminals get bash as a login shell by default. A configured shell is started through sh, which reads
+// the sandbox's env first, and falls back to bash when the VM lacks it
+func TestHCShellScript(t *testing.T) {
+	// The script only writes a file under $HOME, so it's run here (with a PATH for sh's own tools)
+	t.Setenv("PATH", "/usr/bin:/bin")
+	run := func(loginShell string) string {
+		t.Helper()
+		script, err := HCShellScript(loginShell)
+		if err != nil {
+			t.Fatal(err)
+		}
+		home := t.TempDir()
+		cmd := exec.Command("/bin/sh", "-c", script)
+		cmd.Env = []string{"HOME=" + home, "PATH=" + os.Getenv("PATH")}
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("script failed: %v\n%s", err, out)
+		}
+		got, err := os.ReadFile(filepath.Join(home, ".config", "herdr-core", "config.toml"))
+		if err != nil {
+			return "" // not written
+		}
+		return string(got)
+	}
+
+	bash := "shell = [\"/bin/bash\", \"-l\"]\n"
+	if _, err := os.Stat("/bin/bash"); err == nil {
+		if got := run(""); got != bash {
+			t.Errorf("default = %q, want %q", got, bash)
+		}
+		// A shell the VM lacks falls back to bash
+		if got := run("no-such-shell"); got != bash {
+			t.Errorf("missing shell = %q, want %q", got, bash)
+		}
+	}
+	// A shell the VM has is started through sh, which reads the env file first
+	want := "shell = [\"/bin/sh\", \"-c\", \". " + envFile + "; exec sh -l\"]\n"
+	if got := run("sh"); got != want {
+		t.Errorf("sh = %q, want %q", got, want)
+	}
+}
+
+// The shell's name goes into a TOML string in an sh command line, so it can't hold characters that need quoting
+func TestHCShellScriptRejectsUnsafeNames(t *testing.T) {
+	for _, name := range []string{"zsh -x", `a"b`, "a;b", "$SHELL", "a'b"} {
+		if _, err := HCShellScript(name); err == nil {
+			t.Errorf("HCShellScript(%q) accepted it", name)
+		}
+	}
+	for _, name := range []string{"", "zsh", "/usr/bin/zsh", "fish-3.7"} {
+		if _, err := HCShellScript(name); err != nil {
+			t.Errorf("HCShellScript(%q): %v", name, err)
 		}
 	}
 }
