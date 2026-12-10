@@ -74,6 +74,11 @@ func (s *Sandbox) keepCreatedMode() error {
 // and returns its exit code. args come after --.
 func (s *Sandbox) Run(args []string) (int, error) {
 	r, cfg, name := s.r, s.cfg, s.name
+	if !r.DryRun {
+		if err := msb.RequireKVM(); err != nil {
+			return 0, err
+		}
+	}
 	if why := defaultImageOutdated(); cfg.Image() == DefaultImage && why != "" {
 		r.Step(msb.OnHost, "Build the default image", why+"; build mbx's Dockerfile with the host Docker and load it into microsandbox")
 		if err := buildImage(r, Build{}); err != nil {

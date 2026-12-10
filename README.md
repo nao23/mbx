@@ -15,6 +15,7 @@ The config is a single YAML file. microsandbox's own settings are passed to micr
 ## Requirements
 
 - macOS (Apple Silicon) or Linux (with KVM)
+  - On Linux, `/dev/kvm` must be readable and writable by you (`msb doctor` checks it and shows the fix)
 - [microsandbox](https://docs.microsandbox.dev) (`msb`; tested with the Homebrew install)
 - Go (to install)
 - Docker on the host (to build the default image; Lima etc. is fine)

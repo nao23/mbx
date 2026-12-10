@@ -2,7 +2,9 @@ package msb
 
 import (
 	"fmt"
+	"os"
 	"os/exec"
+	"runtime"
 	"strings"
 )
 
@@ -24,4 +26,17 @@ func Require(names ...string) error {
 		return nil
 	}
 	return fmt.Errorf("%s", strings.Join(missing, "; "))
+}
+
+// RequireKVM checks, on Linux, that /dev/kvm can be opened read-write, as msb doctor does. msb create
+// doesn't check it: the VM aborts at boot, and the msb logs its error points to has no sandbox left to show.
+func RequireKVM() error {
+	if runtime.GOOS != "linux" {
+		return nil
+	}
+	f, err := os.OpenFile("/dev/kvm", os.O_RDWR, 0)
+	if err != nil {
+		return fmt.Errorf("the VM can't boot without KVM (%w): run msb doctor and follow its fixes (see https://docs.microsandbox.dev/troubleshooting/linux)", err)
+	}
+	return f.Close()
 }
