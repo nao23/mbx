@@ -3,6 +3,7 @@ package sandbox
 import (
 	"fmt"
 	"net/netip"
+	"path/filepath"
 	"slices"
 	"sort"
 	"strings"
@@ -101,6 +102,11 @@ func buildPlan(cfg *config.Config, workspace, repo, name string, gateway *mcpgat
 	for _, f := range features {
 		flags = append(flags, f.Flags...)
 	}
+	for i, f := range flags {
+		if f.Name == "--volume" {
+			flags[i].Value = resolveVolumeSource(f.Value)
+		}
+	}
 
 	var domains, ipRules, intercept []string
 	for _, f := range features {
@@ -116,6 +122,24 @@ func buildPlan(cfg *config.Config, workspace, repo, name string, gateway *mcpgat
 		}
 	}
 	return plan{conf: conf, net: buildNetwork(cfg, domains, ipRules, intercept), flags: flags, ipRules: ipRules}
+}
+
+// resolveVolumeSource resolves symlinks in a --volume's host path (SRC:DST[:OPTS]), as msb refuses a bind
+// mount whose host path goes through one (e.g. ~/.claude linked from a dotfiles repo). The VM path is kept,
+// so the workspace stays at the host's path. A source not there yet (one Prepare creates, like
+// ~/.claude/projects) gets its parent resolved. One that can't be resolved is left as is.
+func resolveVolumeSource(v string) string {
+	src, rest, ok := strings.Cut(v, ":")
+	if !ok || !filepath.IsAbs(src) {
+		return v
+	}
+	if resolved, err := filepath.EvalSymlinks(src); err == nil {
+		return resolved + ":" + rest
+	}
+	if dir, err := filepath.EvalSymlinks(filepath.Dir(src)); err == nil {
+		return filepath.Join(dir, filepath.Base(src)) + ":" + rest
+	}
+	return v
 }
 
 // isIPRule reports whether an allow rule is by IP (e.g. 140.82.112.0/20:tcp:22), not by domain

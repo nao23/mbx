@@ -325,7 +325,7 @@ func TestBuildPlanClaude(t *testing.T) {
 	p := buildPlan(cfg, "/work/repo", "", "claude-repo", gateway)
 
 	home, _ := os.UserHomeDir()
-	host := filepath.Join(home, ".claude")
+	host, _ := filepath.EvalSymlinks(filepath.Join(home, ".claude")) // mount sources are resolved
 	wantVolumes := []string{
 		"/work/repo:/work/repo",
 		host + "/projects:/root/.claude-state/projects",
@@ -402,6 +402,46 @@ func TestBuildPlanClaude(t *testing.T) {
 	copied := patches[1].(map[string]any)["copy_file"].(map[string]any)
 	if copied["dst"] != "/root/.claude-state/remote-settings.json" {
 		t.Errorf("copy_file = %v", copied)
+	}
+}
+
+// Mount sources are resolved, as msb refuses a host path through a symlink (~/.claude linked from dotfiles),
+// while the VM paths stay as they are
+func TestBuildPlanResolvesVolumeSymlinks(t *testing.T) {
+	hostClaude(t, map[string]string{"CLAUDE.md": "# host"})
+	home, _ := os.UserHomeDir()
+	dotfiles := filepath.Join(t.TempDir(), "claude")
+	if err := os.Rename(filepath.Join(home, ".claude"), dotfiles); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(dotfiles, filepath.Join(home, ".claude")); err != nil {
+		t.Fatal(err)
+	}
+	workspace := filepath.Join(home, "repo")
+	if err := os.Symlink(t.TempDir(), workspace); err != nil {
+		t.Fatal(err)
+	}
+	cfg := loadConfig(t, `
+		docker: {enabled: false}
+		claude:
+		  host_share: {sessions: false}
+		microsandbox_flags:
+		  volume: [cache:/cache]
+	`, workspace)
+	p := buildPlan(cfg, workspace, "", "claude-repo", nil)
+
+	resolvedClaude, _ := filepath.EvalSymlinks(dotfiles)
+	resolvedWorkspace, _ := filepath.EvalSymlinks(workspace)
+	want := []string{
+		resolvedWorkspace + ":" + workspace,
+		"cache:/cache", // not a host path
+		resolvedClaude + "/CLAUDE.md:/root/.claude-state/CLAUDE.md:ro",
+	}
+	if got := flagValues(p.flags, "--volume"); !slices.Equal(got, want) {
+		t.Errorf("--volume =\n%v\nwant\n%v", got, want)
+	}
+	if got := flagValues(p.flags, "--workdir"); !slices.Equal(got, []string{workspace}) {
+		t.Errorf("--workdir = %v, want the host's path %s", got, workspace)
 	}
 }
 
