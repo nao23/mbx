@@ -4,11 +4,14 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -239,5 +242,54 @@ func TestLoginLogoutAll(t *testing.T) {
 	}
 	if err := LogoutAll(cfg.Claude.MCPServers); err != nil {
 		t.Errorf("LogoutAll with no logins: %v", err)
+	}
+}
+
+// Without a Secret Service (keyringFallback, as on Linux), logins go in files only the user can read,
+// one per keyring account, and a missing one reads as not logged in
+func TestLoginInFilesWithoutKeyring(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	keyring.MockInitWithError(errors.New("org.freedesktop.secrets was not provided by any .service files"))
+	t.Cleanup(keyring.MockInit)
+	fallback := keyringFallback
+	keyringFallback = true
+	t.Cleanup(func() { keyringFallback = fallback })
+
+	if l, err := loadLogin("a/b"); l != nil || err != nil {
+		t.Fatalf("loadLogin before saving = %+v, %v; want not logged in", l, err)
+	}
+	want := &login{URL: "https://mcp.example.com/mcp", AccessToken: "access", RefreshToken: "refresh"}
+	if err := saveLogin("a/b", want); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(home, ".local", "state", "mbx", "mcp-gateway", "logins")
+	entries, _ := os.ReadDir(dir)
+	var names []string
+	for _, e := range entries {
+		names = append(names, e.Name())
+		if fi, _ := e.Info(); fi.Mode().Perm() != 0o600 {
+			t.Errorf("%s is %v, want 0600", e.Name(), fi.Mode().Perm())
+		}
+	}
+	if wantNames := []string{"a%2Fb", "a%2Fb:access", "a%2Fb:refresh"}; !slices.Equal(names, wantNames) {
+		t.Errorf("files = %v, want %v", names, wantNames)
+	}
+	if l, err := loadLogin("a/b"); err != nil || l.AccessToken != "access" || l.RefreshToken != "refresh" || l.URL != want.URL {
+		t.Errorf("loadLogin = %+v, %v", l, err)
+	}
+
+	// A refresh without a new refresh token drops the old one
+	if err := saveLogin("a/b", &login{URL: want.URL, AccessToken: "access2"}); err != nil {
+		t.Fatal(err)
+	}
+	if l, _ := loadLogin("a/b"); l.AccessToken != "access2" || l.RefreshToken != "" {
+		t.Errorf("after a refresh: %+v", l)
+	}
+	if found, err := removeLogin("a/b"); !found || err != nil {
+		t.Errorf("removeLogin = %v, %v", found, err)
+	}
+	if entries, _ := os.ReadDir(dir); len(entries) != 0 {
+		t.Errorf("files left after removeLogin: %v", entries)
 	}
 }

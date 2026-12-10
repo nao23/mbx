@@ -5,8 +5,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net/http"
+	"net/url"
 	"os"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
@@ -19,7 +23,8 @@ import (
 )
 
 // Login logs in as MCP clients do (see oauth.go): discovers the authorization server, registers a client
-// unless client_id is set, has the user authorize in the browser, and saves the tokens in the keyring.
+// unless client_id is set, has the user authorize in the browser, and saves the tokens in the keyring
+// (or files, see logins).
 func Login(name string, s config.MCPServer) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
@@ -85,6 +90,9 @@ func Login(name string, s config.MCPServer) error {
 		note = "the gateway refreshes it"
 	}
 	ui.Done("logged in to "+name, note)
+	if s := logins(); s.dir != "" {
+		ui.Warn("no Secret Service for the keyring: the login is saved in files in " + s.dir + ", readable by you only")
+	}
 	return nil
 }
 
@@ -154,7 +162,7 @@ func LoginStatus(cfg *config.Config, servers []string) {
 		if cfg.MCPGateway.Servers[name].URL != "" {
 			from = "mcp_gateway.servers"
 		}
-		where := fmt.Sprintf("%s, service %s, account %s", secret.Keyring(), keyringService, name)
+		where := logins().where(name)
 		l, err := loadLogin(name)
 		var ok bool
 		var note string
@@ -281,24 +289,109 @@ func (s oauthServer) prepare(*http.Request, *Registration) {}
 // <server> holds the JSON, <server>:access and <server>:refresh the tokens.
 const keyringService = "mbx-mcp-gateway"
 
+// loginStore is where the logins are: the keyring, or with dir set, a file per keyring account in dir.
+type loginStore struct{ dir string }
+
+// keyringFallback says whether logins go in files when the keyring can't be used: on Linux without a
+// Secret Service (WSL2, a server without a desktop), as Claude Code keeps its own credentials in a file
+// there. A variable so tests can turn it on
+var keyringFallback = runtime.GOOS == "linux"
+
+// logins returns where the logins are, asking the keyring each time, as it may start or stop.
+func logins() loginStore {
+	if keyringFallback {
+		if _, err := keyring.Get(keyringService, ""); err != nil && !errors.Is(err, keyring.ErrNotFound) {
+			return loginStore{dir: filepath.Join(dir(), "logins")}
+		}
+	}
+	return loginStore{}
+}
+
+func (s loginStore) String() string {
+	if s.dir == "" {
+		return "the keyring"
+	}
+	return s.dir
+}
+
+// where says where the server's login is, for mbx mcp status.
+func (s loginStore) where(server string) string {
+	if s.dir == "" {
+		return fmt.Sprintf("%s, service %s, account %s", secret.Keyring(), keyringService, server)
+	}
+	return s.file(server) + " (no Secret Service for the keyring)"
+}
+
+func (s loginStore) file(account string) string {
+	return filepath.Join(s.dir, url.PathEscape(account))
+}
+
+// get returns keyring.ErrNotFound for a missing item in either store.
+func (s loginStore) get(account string) (string, error) {
+	if s.dir == "" {
+		return keyring.Get(keyringService, account)
+	}
+	data, err := os.ReadFile(s.file(account))
+	if errors.Is(err, fs.ErrNotExist) {
+		return "", keyring.ErrNotFound
+	}
+	return string(data), err
+}
+
+func (s loginStore) set(account, value string) error {
+	if s.dir == "" {
+		return keyring.Set(keyringService, account, value)
+	}
+	if err := os.MkdirAll(s.dir, 0o700); err != nil {
+		return err
+	}
+	// Renamed into place, so the gateway never reads a token it's writing on a refresh. CreateTemp makes it 0600
+	f, err := os.CreateTemp(s.dir, ".tmp-")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name())
+	if _, err := f.WriteString(value); err != nil {
+		f.Close()
+		return err
+	}
+	if err := f.Close(); err != nil {
+		return err
+	}
+	return os.Rename(f.Name(), s.file(account))
+}
+
+// delete returns keyring.ErrNotFound for a missing item in either store.
+func (s loginStore) delete(account string) error {
+	if s.dir == "" {
+		return keyring.Delete(keyringService, account)
+	}
+	err := os.Remove(s.file(account))
+	if errors.Is(err, fs.ErrNotExist) {
+		return keyring.ErrNotFound
+	}
+	return err
+}
+
 func loadLogin(server string) (*login, error) {
-	data, err := keyring.Get(keyringService, server)
+	s := logins()
+	data, err := s.get(server)
 	if errors.Is(err, keyring.ErrNotFound) {
 		return nil, nil
 	} else if err != nil {
-		return nil, fmt.Errorf("read the login for %s from the keyring: %w", server, err)
+		return nil, fmt.Errorf("read the login for %s from %s: %w", server, s, err)
 	}
 	var l login
 	if err := json.Unmarshal([]byte(data), &l); err != nil {
-		return nil, fmt.Errorf("the keyring's login for %s is unreadable (log in again): %w", server, err)
+		return nil, fmt.Errorf("the login for %s in %s is unreadable (log in again): %w", server, s, err)
 	}
-	if l.AccessToken, err = keyring.Get(keyringService, server+":access"); errors.Is(err, keyring.ErrNotFound) {
+	if l.AccessToken, err = s.get(server + ":access"); errors.Is(err, keyring.ErrNotFound) {
 		return nil, nil // saved by an older mbx, with the tokens in the JSON
 	} else if err != nil {
-		return nil, fmt.Errorf("read the token for %s from the keyring: %w", server, err)
+		return nil, fmt.Errorf("read the token for %s from %s: %w", server, s, err)
 	}
-	if l.RefreshToken, err = keyring.Get(keyringService, server+":refresh"); err != nil && !errors.Is(err, keyring.ErrNotFound) {
-		return nil, fmt.Errorf("read the refresh token for %s from the keyring: %w", server, err)
+	if l.RefreshToken, err = s.get(server + ":refresh"); err != nil && !errors.Is(err, keyring.ErrNotFound) {
+		return nil, fmt.Errorf("read the refresh token for %s from %s: %w", server, s, err)
 	}
 	return &l, nil
 }
@@ -308,29 +401,31 @@ func saveLogin(server string, l *login) error {
 	if err != nil {
 		return err
 	}
+	s := logins()
 	items := [][2]string{{server, string(data)}, {server + ":access", l.AccessToken}}
 	if l.RefreshToken != "" {
 		items = append(items, [2]string{server + ":refresh", l.RefreshToken})
-	} else if err := keyring.Delete(keyringService, server+":refresh"); err != nil && !errors.Is(err, keyring.ErrNotFound) {
+	} else if err := s.delete(server + ":refresh"); err != nil && !errors.Is(err, keyring.ErrNotFound) {
 		return err
 	}
 	for _, it := range items {
-		if err := keyring.Set(keyringService, it[0], it[1]); err != nil {
-			return fmt.Errorf("save the login for %s in the keyring: %w", server, err)
+		if err := s.set(it[0], it[1]); err != nil {
+			return fmt.Errorf("save the login for %s in %s: %w", server, s, err)
 		}
 	}
 	return nil
 }
 
-// removeLogin removes the server's login from the keyring, and reports whether there was any.
+// removeLogin removes the server's login, and reports whether there was any.
 func removeLogin(server string) (bool, error) {
+	s := logins()
 	found := false
 	for _, account := range []string{server, server + ":access", server + ":refresh"} {
-		switch err := keyring.Delete(keyringService, account); {
+		switch err := s.delete(account); {
 		case err == nil:
 			found = true
 		case !errors.Is(err, keyring.ErrNotFound):
-			return found, fmt.Errorf("remove the login for %s from the keyring: %w", server, err)
+			return found, fmt.Errorf("remove the login for %s from %s: %w", server, s, err)
 		}
 	}
 	return found, nil
