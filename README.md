@@ -16,7 +16,8 @@ The config is a single YAML file. microsandbox's own settings are passed to micr
 
 - macOS (Apple Silicon) or Linux (with KVM)
   - On Linux, `/dev/kvm` must be readable and writable by you (`msb doctor` checks it and shows the fix)
-- [microsandbox](https://docs.microsandbox.dev) (`msb`; tested with the Homebrew install)
+  - On Windows, mbx runs in WSL2 as on Linux (with nested virtualization, which gives WSL2 `/dev/kvm`). mbx itself doesn't run natively on Windows
+- [microsandbox](https://docs.microsandbox.dev) (`msb`)
 - Go (to install)
 - Docker on the host (to build the default image; Lima etc. is fine)
 - `git` (for the `git` feature, reading config)
